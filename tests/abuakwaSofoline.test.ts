@@ -6,9 +6,10 @@ import { addDays, isoWeekday, today } from "../src/utils/tripTime.js";
 type AvailableTripItem = { commuteId: string };
 
 // Dates relative to today, so the search never hits "can't be in the past": the next Monday (1-7 days ahead,
-// never today, whose 07:45 may have gone) and the Saturday after it.
+// never today, whose 07:45 may have gone) and the next Saturday (1-7 days ahead). Both stay inside the default
+// 7-day booking window; a Saturday derived from MONDAY would fall outside it from Friday to Sunday.
 const MONDAY = addDays(today(), 8 - isoWeekday(today()));
-const SATURDAY = addDays(MONDAY, 5);
+const SATURDAY = addDays(today(), (6 - isoWeekday(today()) + 7) % 7 || 7);
 
 // Exact coordinates for Abuakwa, Tanoso, Sofoline (Kumasi)
 const ABUAKWA = {
