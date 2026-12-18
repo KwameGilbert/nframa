@@ -1,13 +1,27 @@
+import { createRequire } from "node:module";
 import pino from "pino";
 
 const isDevelopment = process.env.NODE_ENV !== "production";
 const level = process.env.LOG_LEVEL ?? (isDevelopment ? "debug" : "info");
 
+// pino-pretty is a dev dependency: the production image doesn't ship it, so fall back to plain stdout
+// whenever it can't be resolved, whatever NODE_ENV says (a deploy platform may set it to something else).
+const canPrettyPrint =
+  isDevelopment &&
+  (() => {
+    try {
+      createRequire(import.meta.url).resolve("pino-pretty");
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
 const targets: pino.TransportTargetOptions[] = [
   {
-    target: isDevelopment ? "pino-pretty" : "pino/file",
+    target: canPrettyPrint ? "pino-pretty" : "pino/file",
     level,
-    options: isDevelopment
+    options: canPrettyPrint
       ? {
           colorize: true,
           translateTime: "SYS:standard",
