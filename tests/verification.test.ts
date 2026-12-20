@@ -387,6 +387,21 @@ describe("GET /admin/driver/verification/pending", () => {
   });
 });
 
+describe("DELETE /verification/:documentId", () => {
+  it("lets the driver delete their document, with its history", async () => {
+    const { driver, document } = await driverWithDocument("NATIONAL_ID");
+
+    const res = await api.delete(`/verification/${document.id}`).set(auth(driver.token));
+
+    expectStatus(res, 200);
+    expect(await db("verificationDocuments").where({ id: document.id }).first()).toBeUndefined();
+    expect(
+      await db("verificationDocumentHistory").where({ documentId: document.id }).first(),
+    ).toBeUndefined();
+    expectStatus(await api.delete(`/verification/${document.id}`).set(auth(driver.token)), 404);
+  });
+});
+
 describe("PATCH /admin/driver/:userId/verification", () => {
   it("approves a driver only when an admin does, once every required document is verified", async () => {
     const { driver } = await driverWithDocuments(requiredTypes().map((type) => type.code));

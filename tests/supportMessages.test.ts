@@ -252,22 +252,34 @@ describe("deleting", () => {
   const USER = "/support/tickets";
   const STAFF = "/admin/support/tickets";
 
-  it("lets the sender delete within 15 minutes; the user sees it deleted, staff keep the original", async () => {
+  it("lets the sender delete within 15 minutes; it's gone for everyone", async () => {
     const ticket = await ticketFor();
     const sent = await say(rider, ticket.id, { body: "Oops, my card number" });
     const id = sent.body.data.message.id;
 
-    expectStatus(await remove(USER, rider, ticket.id, id), 200);
-    expectError(await remove(USER, rider, ticket.id, id), 409, "This message is already deleted");
+    const res = await remove(USER, rider, ticket.id, id);
+    expectStatus(res, 200);
+    expect(res.body.data).toMatchObject({ id, deleted: true, removedBy: "user", body: null });
+    expectError(await remove(USER, rider, ticket.id, id), 404, `Message not found: ${id}`);
 
-    const theirs = (await list(rider, ticket.id)).body.data.items.find(
-      (m: { id: string }) => m.id === id,
+    const ids = (items: { id: string }[]) => items.map((m) => m.id);
+    expect(ids((await list(rider, ticket.id)).body.data.items)).not.toContain(id);
+    expect(ids((await staffList(ticket.id)).body.data.items)).not.toContain(id);
+    expect(await db("supportTicketMessages").where({ id }).first()).toBeUndefined();
+  });
+
+  it("returns 409 for a message soft-deleted before hard deletes", async () => {
+    const ticket = await ticketFor();
+    const old = await seedMessage(ticket.id, { senderSide: "user", senderUserId: rider.userId });
+    await db("supportTicketMessages")
+      .where({ id: old.id })
+      .update({ deletedAt: new Date(), deletedByUserId: rider.userId, deletedBySide: "user" });
+
+    expectError(
+      await remove(USER, rider, ticket.id, old.id),
+      409,
+      "This message is already deleted",
     );
-    expect(theirs).toMatchObject({ deleted: true, removedBy: "user", body: null, attachments: [] });
-    const staff = (await staffList(ticket.id)).body.data.items.find(
-      (m: { id: string }) => m.id === id,
-    );
-    expect(staff).toMatchObject({ deleted: true, body: "Oops, my card number" });
   });
 
   it("refuses an old message, someone else's, and a note to the user", async () => {
@@ -311,11 +323,10 @@ describe("deleting", () => {
       403,
       "You can only delete your own messages",
     );
-    expectStatus(await remove(STAFF, moderator, ticket.id, abuse.id), 200);
-    const theirs = (await list(rider, ticket.id)).body.data.items.find(
-      (m: { id: string }) => m.id === abuse.id,
-    );
-    expect(theirs).toMatchObject({ deleted: true, removedBy: "support" });
+    const removed = await remove(STAFF, moderator, ticket.id, abuse.id);
+    expectStatus(removed, 200);
+    expect(removed.body.data).toMatchObject({ id: abuse.id, deleted: true });
+    expect(await db("supportTicketMessages").where({ id: abuse.id }).first()).toBeUndefined();
 
     await flushActivityLogs();
     const [entry] = await db("activityLogs").where({
