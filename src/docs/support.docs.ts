@@ -369,7 +369,7 @@ registry.registerPath({
   path: "/support/tickets/{id}/messages/{messageId}",
   tags: [TAG],
   summary: "Delete a message I sent (riders and drivers)",
-  description: `Your own message, within 15 minutes of sending. Everyone then sees "This message was deleted"; support keeps the original for their records. Recorded in the audit trail (support.message.delete). ${OWN_ONLY} Rate limited per account (120 per 15 minutes, shared with messages).`,
+  description: `Your own message, within 15 minutes of sending. The message and its files are permanently deleted, so it disappears from the ticket for everyone; the response is the message as deleted. Recorded in the audit trail (support.message.delete). ${OWN_ONLY} Rate limited per account (120 per 15 minutes, shared with messages).`,
   security: [{ bearerAuth: [] }],
   request: { params: messageParamsSchema },
   responses: {
@@ -468,7 +468,7 @@ registry.registerPath({
   tags: [TAG],
   summary: "Delete my message or note, or remove anyone's (needs support: update)",
   description:
-    "Your own message or note within 15 minutes with support: update; with support: delete, any message at any time (moderation, e.g. abuse or personal data posted by mistake). The user then sees it as removed by support; staff keep the original. Recorded in the audit trail (support.message.delete for your own, support.message.remove otherwise). Needs support: update.",
+    "Your own message or note within 15 minutes with support: update; with support: delete, any message at any time (moderation, e.g. abuse or personal data posted by mistake). The message and its files are permanently deleted, so it disappears from the ticket for everyone; the response is the message as deleted. Recorded in the audit trail (support.message.delete for your own, support.message.remove otherwise). Needs support: update.",
   security: [{ bearerAuth: [] }],
   request: { params: messageParamsSchema },
   responses: {

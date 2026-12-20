@@ -183,7 +183,9 @@ export async function deletePaymentMethod(req: Request, res: Response) {
   const { id } = req.validated.params as { id: string };
 
   const existing = await paymentMethodModel.findOwned(id, callerId(req));
-  if (!existing || !(await paymentMethodModel.deactivate(id))) {
+  // Soft delete, disabled for now in favour of a hard delete:
+  // if (!existing || !(await paymentMethodModel.deactivate(id))) {
+  if (!existing || !(await paymentMethodModel.remove(id))) {
     throw notFound(id);
   }
 
@@ -252,7 +254,9 @@ export async function adminDeletePaymentMethod(req: Request, res: Response) {
   const { id } = req.validated.params as { id: string };
 
   const existing = await paymentMethodModel.findActive(id);
-  if (!existing || !(await paymentMethodModel.deactivate(id))) {
+  // Soft delete, disabled for now in favour of a hard delete:
+  // if (!existing || !(await paymentMethodModel.deactivate(id))) {
+  if (!existing || !(await paymentMethodModel.remove(id))) {
     throw notFound(id);
   }
 

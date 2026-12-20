@@ -1,5 +1,5 @@
 import { createLogger } from "../config/logger.js";
-import { userModel } from "../models/user.model.js";
+import { userModel, type User } from "../models/user.model.js";
 import { sendViaResend } from "./resend.service.js";
 
 const logger = createLogger("app");
@@ -121,8 +121,11 @@ export function sendContactChangedEmail(to: string, what: string) {
   }));
 }
 
-export function sendAccountDeletedEmail(userId: string) {
-  return notifyUser(userId, (name) => ({
+// Takes the account as it was, since the row is already gone by the time this sends.
+export async function sendAccountDeletedEmail(user: Pick<User, "email" | "fullName">) {
+  if (!user.email) return;
+  const name = escapeHtml(user.fullName?.trim().split(/\s+/)[0] ?? "there");
+  return notifyAddress(user.email, () => ({
     subject: "Your Nframa account was deleted",
     heading: "Account deleted",
     body: `<p>Hi ${name}, your Nframa account has been deleted and you've been signed out everywhere.</p>${NOT_YOU}`,
