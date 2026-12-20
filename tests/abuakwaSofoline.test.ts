@@ -3,7 +3,11 @@ import { api, auth, expectStatus } from "./helpers/api.js";
 import { bookableCommute, bookingRider } from "./helpers/trips.js";
 import { addDays, isoWeekday, today } from "../src/utils/tripTime.js";
 
-type AvailableTripItem = { commuteId: string };
+type AvailableTripItem = { commuteId: string; tripDate: string };
+
+// A search lists runs from its date to the end of the booking window, so look for the run on that date.
+const runOn = (date: string, commuteId: string) => (item: AvailableTripItem) =>
+  item.commuteId === commuteId && item.tripDate === date;
 
 // Dates relative to today, so the search never hits "can't be in the past": the next Monday (1-7 days ahead,
 // never today, whose 07:45 may have gone) and the next Saturday (1-7 days ahead). Both stay inside the default
@@ -64,9 +68,7 @@ describe("Abuakwa to Sofoline Commute Matching & Booking", () => {
     });
 
     expectStatus(searchAbuakwa, 200);
-    const foundAtAbuakwa = searchAbuakwa.body.data.items.find(
-      (item: AvailableTripItem) => item.commuteId === commute.id,
-    );
+    const foundAtAbuakwa = searchAbuakwa.body.data.items.find(runOn(MONDAY, commute.id));
     expect(foundAtAbuakwa).toBeDefined();
     console.log("✅ SCENARIO A: Commute FOUND when rider searches at Abuakwa on Monday!");
 
@@ -80,9 +82,7 @@ describe("Abuakwa to Sofoline Commute Matching & Booking", () => {
     });
 
     expectStatus(searchTanoso, 200);
-    const foundAtTanoso = searchTanoso.body.data.items.find(
-      (item: AvailableTripItem) => item.commuteId === commute.id,
-    );
+    const foundAtTanoso = searchTanoso.body.data.items.find(runOn(MONDAY, commute.id));
     expect(foundAtTanoso).toBeDefined();
     console.log("✅ SCENARIO B: Commute FOUND when rider searches at Tanoso Market on Monday!");
 
@@ -96,9 +96,7 @@ describe("Abuakwa to Sofoline Commute Matching & Booking", () => {
     });
 
     expectStatus(searchSaturday, 200);
-    const foundOnSaturday = searchSaturday.body.data.items.find(
-      (item: AvailableTripItem) => item.commuteId === commute.id,
-    );
+    const foundOnSaturday = searchSaturday.body.data.items.find(runOn(SATURDAY, commute.id));
     expect(foundOnSaturday).toBeUndefined();
     console.log(
       "❌ SCENARIO C: Commute NOT found on Saturday because driver only drives Mon-Thu [1,2,3,4]!",
@@ -114,9 +112,7 @@ describe("Abuakwa to Sofoline Commute Matching & Booking", () => {
     });
 
     expectStatus(searchMockAccra, 200);
-    const foundWithMock = searchMockAccra.body.data.items.find(
-      (item: AvailableTripItem) => item.commuteId === commute.id,
-    );
+    const foundWithMock = searchMockAccra.body.data.items.find(runOn(MONDAY, commute.id));
     expect(foundWithMock).toBeUndefined();
     console.log(
       "❌ SCENARIO D: Commute NOT found when app sends hardcoded Accra coordinates (~200 km away)!",

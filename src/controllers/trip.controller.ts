@@ -240,11 +240,14 @@ export async function listAvailableTrips(req: Request, res: Response) {
   ]);
   assertBookableDate(query.date, settings["trips.bookingWindowDays"], now);
 
+  // From the date given (today by default) to the end of the booking window.
   const { items, totalItems } = await tripModel.listAvailable({
     ...query,
+    until: addDays(today(now), settings["trips.bookingWindowDays"]),
     radiusMeters: settings["trips.availabilityRadiusKm"] * 1000,
     excludeUserId: riderId,
-    departsAfter: query.date === today(now) ? timeOfDay(now) : undefined,
+    today: today(now),
+    departsAfter: timeOfDay(now),
   });
 
   sendSuccess(res, "Available trips retrieved successfully", paginated(items, totalItems, query));
