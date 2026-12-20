@@ -86,8 +86,7 @@ registry.registerPath({
   path: "/payment-methods/{id}",
   tags: [TAG],
   summary: "Remove a payment method",
-  description:
-    "Permanently deletes the record. A payout method that uses it is removed too.",
+  description: "Permanently deletes the record. A payout method that uses it is removed too.",
   request: { params: paymentMethodParamsSchema },
   responses: {
     200: successResponse("Payment method removed successfully"),

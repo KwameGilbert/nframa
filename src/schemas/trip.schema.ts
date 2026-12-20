@@ -42,11 +42,13 @@ export const availableTripsQuerySchema = z.object({
     .min(-180)
     .max(180)
     .meta({ description: "Rider's longitude", example: -0.1737 }),
-  date: tripDateSchema.default(() => today()).meta({
-    description:
-      "First service date to search (Ghana time), YYYY-MM-DD. Defaults to today; runs from this date to the end of the booking window are listed",
-    example: "2026-10-01",
-  }),
+  date: tripDateSchema
+    .default(() => today())
+    .meta({
+      description:
+        "First service date to search (Ghana time), YYYY-MM-DD. Defaults to today; runs from this date to the end of the booking window are listed",
+      example: "2026-10-01",
+    }),
   ...pageFields,
 });
 
@@ -185,12 +187,10 @@ export const availableTripSchema = z.object({
 });
 
 export const availableTripListSchema = z.object({
-  items: z
-    .array(availableTripSchema)
-    .meta({
-      description:
-        "One item per run (a commute on a date): earliest date first, then nearest start, then earliest departure",
-    }),
+  items: z.array(availableTripSchema).meta({
+    description:
+      "One item per run (a commute on a date): earliest date first, then nearest start, then earliest departure",
+  }),
   pagination,
 });
 

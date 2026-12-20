@@ -170,7 +170,10 @@ registry.registerPath({
       "Document not found",
       "Document not found: 3f2b8c1e-6d4a-4e9b-9a57-1c0d8e2f7b34",
     ),
-    409: errorResponse("Document was already soft-deleted (before hard deletes were switched on)", "Document is already deleted"),
+    409: errorResponse(
+      "Document was already soft-deleted (before hard deletes were switched on)",
+      "Document is already deleted",
+    ),
   },
 });
 

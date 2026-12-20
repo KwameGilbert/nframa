@@ -734,7 +734,9 @@ describe("DELETE /users/:id", () => {
     expect(res.body.error).toBe(
       "This account has trips, transactions or payouts on record, so it can't be deleted",
     );
-    expect(await db("users").where({ id: rider.userId }).first()).toMatchObject({ deletedAt: null });
+    expect(await db("users").where({ id: rider.userId }).first()).toMatchObject({
+      deletedAt: null,
+    });
   });
 
   it("doesn't let a rider delete someone else", async () => {
