@@ -184,6 +184,22 @@ class PaymentMethodModel extends BaseModel<PaymentMethod> {
       return row && this.sanitize(row);
     });
   }
+
+  // Hard delete of an active method. A payout method built on it goes with it (and its driver gets a new primary).
+  async remove(id: string): Promise<PaymentMethod | undefined> {
+    return db.transaction(async (trx) => {
+      const removed: { driverUserId: string }[] = await trx("payoutMethods")
+        .where({ paymentMethodId: id })
+        .del()
+        .returning("driverUserId");
+      const [row] = await trx(this.tableName).where({ id, isActive: true }).del().returning("*");
+
+      for (const { driverUserId } of removed) {
+        await payoutMethodModel.ensurePrimary(trx, driverUserId);
+      }
+      return row && this.sanitize(row);
+    });
+  }
 }
 
 export const paymentMethodModel = new PaymentMethodModel();

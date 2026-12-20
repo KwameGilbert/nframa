@@ -113,6 +113,11 @@ export class VerificationDocumentModel extends BaseModel<VerificationDocumentRow
     return this.findById(id);
   }
 
+  // Hard delete: its history rows cascade.
+  async remove(id: string): Promise<void> {
+    await this.table.where({ id }).del();
+  }
+
   async replaceDocument(
     id: string,
     fileUrl: string,

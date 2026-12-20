@@ -10,7 +10,7 @@ import { AppError } from "../utils/AppError.js";
 import { generateCode } from "../utils/code.js";
 import { isUniqueViolation } from "../utils/dbErrors.js";
 import { roundMoney } from "../utils/money.js";
-import { departureAt, isoWeekday } from "../utils/tripTime.js";
+import { departureAt } from "../utils/tripTime.js";
 import type { AdminListTripsQuery } from "../schemas/trip.schema.js";
 
 export const TRIP_STATUSES = [
@@ -134,11 +134,14 @@ interface Page {
 }
 
 export interface AvailableSearch extends Point, Page {
+  // Every date from date to until (both YYYY-MM-DD, inclusive) is searched.
   date: string;
+  until: string;
   radiusMeters: number;
   excludeUserId: string;
-  // HH:MM:SS, set when date is today: commutes that already left are hidden.
-  departsAfter?: string;
+  // Today's runs that already left (departureTime at or before departsAfter, HH:MM:SS) are hidden.
+  today: string;
+  departsAfter: string;
 }
 
 export interface TripListFilter extends Page {
@@ -278,6 +281,7 @@ interface AvailableRow extends VehicleColumns {
   endLat: string;
   endLng: string;
   departureTime: string;
+  tripDate: string;
   seatsLeft: number;
   distanceToStartMeters: number;
   distanceMeters: number | null;
@@ -394,8 +398,9 @@ class TripModel extends BaseModel<Trip> {
   // Commutes a rider can request on a date, nearest start first: active, running that weekday, driver approved
   // and active, not the rider's own, not yet departed, with a seat left, and starting within the radius (a
   // bounding box on the indexed coordinates first, then the exact distance).
+  // One row per run: a commute on each date from search.date to search.until that it runs on.
   async listAvailable(search: AvailableSearch) {
-    const { lat, lng, date, radiusMeters, page, limit } = search;
+    const { lat, lng, date, until, radiusMeters, page, limit } = search;
     const dLat = radiusMeters / 111_320;
     const dLng = radiusMeters / (111_320 * Math.cos((lat * Math.PI) / 180));
 
@@ -406,20 +411,27 @@ class TripModel extends BaseModel<Trip> {
         .where({ "c.isActive": true, "p.verificationStatus": "approved", "u.status": "active" })
         .whereNull("u.deletedAt")
         .whereNot("c.userId", search.excludeUserId)
-        .whereRaw(`? = any(c."recurrenceDays")`, [isoWeekday(date)])
+        .crossJoin(
+          db.raw(`generate_series(?::timestamp, ?::timestamp, interval '1 day') as d("day")`, [
+            date,
+            until,
+          ]),
+        )
+        .whereRaw(`extract(isodow from d."day")::int = any(c."recurrenceDays")`)
         .whereBetween("c.startLat", [lat - dLat, lat + dLat])
         .whereBetween("c.startLng", [lng - dLng, lng + dLng])
-        .modify((query) => {
-          if (search.departsAfter) query.where("c.departureTime", ">", search.departsAfter);
-        })
+        .whereRaw(`(d."day"::date <> ?::date or c."departureTime" > ?)`, [
+          search.today,
+          search.departsAfter,
+        ])
         .select(
           "c.*",
           "u.fullName as driverFullName",
           "u.profilePicture as driverProfilePicture",
+          db.raw(`to_char(d."day", 'YYYY-MM-DD') as "tripDate"`),
           distanceSql("c.startLat", "c.startLng", { lat, lng }, "distanceToStartMeters"),
           db.raw(
-            `c."capacity" - (select count(*)::int from "trips" t where t."commuteId" = c."id" and t."tripDate" = ? and t."status" in (${sqlList(SEAT_STATUSES)})) as "seatsLeft"`,
-            [date],
+            `c."capacity" - (select count(*)::int from "trips" t where t."commuteId" = c."id" and t."tripDate" = d."day"::date and t."status" in (${sqlList(SEAT_STATUSES)})) as "seatsLeft"`,
           ),
         );
       return db
@@ -433,6 +445,7 @@ class TripModel extends BaseModel<Trip> {
       joinDriverVehicle(matching(), "a.userId")
         .select("a.*", ...VEHICLE_COLUMNS)
         .orderBy([
+          { column: "a.tripDate", order: "asc" },
           { column: "a.distanceToStartMeters", order: "asc" },
           { column: "a.departureTime", order: "asc" },
           { column: "a.id", order: "asc" },
@@ -459,7 +472,8 @@ class TripModel extends BaseModel<Trip> {
           endAddress: row.endAddress,
           endLat: Number(row.endLat),
           endLng: Number(row.endLng),
-          departureAt: departureAt(date, row.departureTime),
+          tripDate: row.tripDate,
+          departureAt: departureAt(row.tripDate, row.departureTime),
           seatsLeft: row.seatsLeft,
           distanceToStartMeters: Math.round(row.distanceToStartMeters),
           distanceMeters: row.distanceMeters,

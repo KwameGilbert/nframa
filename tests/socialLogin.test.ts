@@ -233,7 +233,8 @@ describe("POST /auth/social-login", () => {
     expectStatus(await socialLogin(identity), 200);
     expectStatus(await api.delete(`/users/${rider.userId}`).set(auth(superAdmin.token)), 200);
 
-    // The number's new owner signs up with it, which reactivates the same row with a clean profile.
+    // The number's new owner signs up with it. Deleting removed the old row (and its links), so this is a new
+    // account.
     const phone = { phoneCountryCode: rider.phoneCountryCode, phoneNumber: rider.phoneNumber };
     const code = await captureCode(fullPhone(phone), async () => {
       expectStatus(await api.post("/auth/login/otp").send({ ...phone, role: "driver" }), 200);
@@ -242,9 +243,11 @@ describe("POST /auth/social-login", () => {
       .post("/auth/login/verify")
       .send({ ...phone, role: "driver", code });
     expectStatus(reRegistered, 200);
-    expect(reRegistered.body.data.user.id).toBe(rider.userId);
+    expect(reRegistered.body.data.user.id).not.toBe(rider.userId);
+    trackForCleanup("users", { id: reRegistered.body.data.user.id });
 
     expect(await linksOf(rider.userId)).toEqual([]);
+    expect(await linksOf(reRegistered.body.data.user.id)).toEqual([]);
     // The old owner's Google sign-in now finds nothing: no link and no account with that email.
     expectError(await socialLogin(identity), 400, "role is required to sign up");
   });

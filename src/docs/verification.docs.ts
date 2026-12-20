@@ -157,7 +157,7 @@ registry.registerPath({
   tags: ["Driver Verification"],
   summary: "Delete a verification document",
   description:
-    "Driver deletes their own verification document (soft delete, preserving history), or an admin with verification: delete can delete any driver's document. The document can later be resubmitted via POST /driver/verification/{documentTypeId}.",
+    "Driver permanently deletes their own verification document (with its file and history), or an admin with verification: delete can delete any driver's document. The document can later be resubmitted via POST /driver/verification/{documentTypeId}.",
   security: [{ bearerAuth: [] }],
   request: {
     params: documentIdParamsSchema,
@@ -170,7 +170,10 @@ registry.registerPath({
       "Document not found",
       "Document not found: 3f2b8c1e-6d4a-4e9b-9a57-1c0d8e2f7b34",
     ),
-    409: errorResponse("Document is already deleted", "Document is already deleted"),
+    409: errorResponse(
+      "Document was already soft-deleted (before hard deletes were switched on)",
+      "Document is already deleted",
+    ),
   },
 });
 

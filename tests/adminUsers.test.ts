@@ -11,6 +11,7 @@ import {
 import * as data from "./helpers/data.js";
 import { newEmail } from "./helpers/unique.js";
 import { trackForCleanup } from "./helpers/cleanup.js";
+import db from "../src/database/knex.js";
 
 let superAdmin: Awaited<ReturnType<typeof loginAsSuperAdmin>>;
 let roleId: string;
@@ -325,29 +326,43 @@ describe("PATCH /admin/:userId", () => {
 });
 
 describe("DELETE /admin/:userId", () => {
-  it("soft-deletes the admin's account so they can't sign in", async () => {
+  it("deletes the admin's account and admin record so they can't sign in", async () => {
     const admin = await createAdminAccount(superAdmin.token, { roleId });
 
     const res = await api.delete(`/admin/${admin.userId}`).set(auth(superAdmin.token));
 
     expectStatus(res, 200);
-    expect(res.body.message).toBe("Admin user deleted successfully");
-    expect(res.body.data.adminUser).toMatchObject({ userId: admin.userId, roleId });
-    expect(res.body.data.adminUser.user.deletedAt).not.toBeNull();
+    expect(res.body).toEqual({
+      success: true,
+      message: "Admin user deleted successfully",
+      data: null,
+    });
+    expect(await db("adminUsers").where({ userId: admin.userId }).first()).toBeUndefined();
+    expect(await db("users").where({ id: admin.userId }).first()).toBeUndefined();
     const signIn = await api
       .post("/auth/login")
       .send({ email: admin.email, password: admin.password });
-    expectStatus(signIn, 403);
-    expect(signIn.body.error).toBe("Account is not active");
+    expectStatus(signIn, 401);
+    expect(signIn.body.error).toBe("Invalid email or password");
   });
 
-  it("returns 409 for an admin who's already deleted", async () => {
+  it("returns 404 for an admin who's already been deleted", async () => {
     const admin = await createAdminAccount(superAdmin.token, { roleId, status: "invited" });
     expectStatus(await api.delete(`/admin/${admin.userId}`).set(auth(superAdmin.token)), 200);
 
     const res = await api.delete(`/admin/${admin.userId}`).set(auth(superAdmin.token));
 
+    expectStatus(res, 404);
+  });
+
+  it("returns 409 for an admin soft-deleted before hard deletes", async () => {
+    const admin = await createAdminAccount(superAdmin.token, { roleId, status: "invited" });
+    await db("users").where({ id: admin.userId }).update({ deletedAt: new Date() });
+
+    const res = await api.delete(`/admin/${admin.userId}`).set(auth(superAdmin.token));
+
     expectStatus(res, 409);
+    expect(res.body.error).toBe("User is already deleted");
   });
 
   it("doesn't let admins delete themselves", async () => {

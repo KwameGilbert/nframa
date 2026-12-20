@@ -210,20 +210,23 @@ export async function deleteVerificationDocument(req: Request, res: Response) {
 
   await assertSelfOrPermission(req, document.userId, "verification", "delete");
 
-  const deleted = await verificationDocumentModel.softDelete(documentId);
+  // Soft delete, disabled for now in favour of a hard delete:
+  // const deleted = await verificationDocumentModel.softDelete(documentId);
+  await verificationDocumentModel.remove(documentId);
 
   // Best-effort cleanup of the stored file; don't fail the request if storage is unreachable
   deleteFile(document.storageKey).catch(() => undefined);
 
-  // Log to history: status changed to DELETED
-  await verificationDocumentHistoryModel.logStatusChange(
-    documentId,
-    document.status,
-    "DELETED",
-    null,
-  );
+  // Soft delete only: the history rows now cascade with the document, so there's nothing to log against.
+  // // Log to history: status changed to DELETED
+  // await verificationDocumentHistoryModel.logStatusChange(
+  //   documentId,
+  //   document.status,
+  //   "DELETED",
+  //   null,
+  // );
 
-  // Recalculate driver status: if they were approved, soft-deleting a verified document drops them to pending
+  // Recalculate driver status: if they were approved, deleting a verified document drops them to pending
   await recalculateDriverVerificationStatus(req, document.userId);
 
   sendSuccess(res, "Document deleted successfully");
@@ -234,7 +237,6 @@ export async function deleteVerificationDocument(req: Request, res: Response) {
     description: "Deleted a verification document",
     targetId: documentId,
     before: document,
-    after: deleted,
   });
 }
 

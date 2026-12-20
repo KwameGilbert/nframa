@@ -185,9 +185,9 @@ registry.registerPath({
   method: "delete",
   path: "/users/{id}",
   tags: ["Users"],
-  summary: "Delete a user (soft delete)",
+  summary: "Delete a user",
   description:
-    "Marks the account deleted (deletedAt is set; the row is kept) and signs it out of every session — it can no longer log in or refresh, and any access token it holds stops working within 15 minutes. Its email and phone number stay reserved, so they can't be used for a different account — but a deleted rider or driver can sign up again with the same phone number, which reactivates this account with a clean profile (see POST /auth/login/otp).\n\nRiders and drivers can delete their own account. Deleting anyone else needs users: delete, or admin: delete for an admin account. Admins can't delete their own account, and only an admin with a system role (superadmin) can delete another system-role admin.",
+    "Permanently deletes the account with everything that hangs off it (profile, wallet, documents, commutes, vehicles, sessions, push devices, notifications, tickets...). It can no longer log in or refresh, and any access token it holds stops working within 15 minutes. Its email and phone number are freed. An account with trips, ledger transactions or payouts on record can't be deleted (409).\n\nRiders and drivers can delete their own account. Deleting anyone else needs users: delete, or admin: delete for an admin account. Admins can't delete their own account, and only an admin with a system role (superadmin) can delete another system-role admin.",
   security: [{ bearerAuth: [] }],
   request: {
     params: userIdParamsSchema,
@@ -201,6 +201,9 @@ registry.registerPath({
       "You can't delete your own admin account",
     ),
     404: errorResponse("User not found", "User not found: 3f2b8c1e-6d4a-4e9b-9a57-1c0d8e2f7b34"),
-    409: errorResponse("User is already deleted", "User is already deleted"),
+    409: errorResponse(
+      "The account is already (soft-)deleted, or has trips, transactions or payouts on record",
+      "This account has trips, transactions or payouts on record, so it can't be deleted",
+    ),
   },
 });

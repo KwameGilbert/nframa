@@ -164,6 +164,8 @@ export async function deleteTicketMessage(
     throw AppError.notFound(`Message not found: ${messageId}`);
   }
   const message = { ...outcome.message, senderName: null };
+  // Soft delete kept the files as evidence; with the row gone they go too (best effort).
+  void discardAttachments(outcome.message.attachments ?? []);
   emitToSupportDesk("support:messageDeleted", { ticketId: ticket.id, messageId });
   if (toRaiser(ticket, message)) {
     emitToUser(ticket.userId, "support:messageDeleted", { ticketId: ticket.id, messageId });

@@ -13,6 +13,7 @@ import * as data from "./helpers/data.js";
 import { newEmail, newPhone } from "./helpers/unique.js";
 import { trackForCleanup } from "./helpers/cleanup.js";
 import { flushActivityLogs } from "../src/services/activityLog.service.js";
+import { insertTrip, newCommute, newRider } from "./helpers/trips.js";
 import db from "../src/database/knex.js";
 
 type SignedInAdmin = Awaited<ReturnType<typeof createSignedInAdmin>>;
@@ -688,26 +689,54 @@ describe("GET /users/:id/activity-logs", () => {
 });
 
 describe("DELETE /users/:id", () => {
-  it("lets a rider delete their own account, keeping the record (soft delete)", async () => {
+  it("lets a rider delete their own account, removing the record", async () => {
     const self = await signUpByPhone("rider");
 
     const res = await api.delete(`/users/${self.userId}`).set(auth(self.token));
 
     expectStatus(res, 200);
     expect(res.body).toEqual({ success: true, message: "User deleted successfully", data: null });
-    const after = await api.get(`/users/${self.userId}`).set(auth(superAdmin.token));
-    expectStatus(after, 200);
-    expect(after.body.data.deletedAt).not.toBeNull();
+    expectStatus(await api.get(`/users/${self.userId}`).set(auth(superAdmin.token)), 404);
+    expect(await db("users").where({ id: self.userId }).first()).toBeUndefined();
+    expect(await db("authSessions").where({ userId: self.userId }).first()).toBeUndefined();
+    const refresh = await api.post("/auth/refresh").send({ refreshToken: self.refreshToken });
+    expectStatus(refresh, 401);
   });
 
-  it("returns 409 for an account that's already deleted", async () => {
+  it("returns 404 for an account that's already been deleted", async () => {
     const target = await createPhoneAccount(userManager.token, "driver");
     expectStatus(await api.delete(`/users/${target.id}`).set(auth(userManager.token)), 200);
 
     const res = await api.delete(`/users/${target.id}`).set(auth(userManager.token));
 
+    expectStatus(res, 404);
+    expect(res.body.error).toBe(`User not found: ${target.id}`);
+  });
+
+  it("returns 409 for an account soft-deleted before hard deletes", async () => {
+    const target = await createPhoneAccount(userManager.token, "driver");
+    await db("users").where({ id: target.id }).update({ deletedAt: new Date() });
+
+    const res = await api.delete(`/users/${target.id}`).set(auth(userManager.token));
+
     expectStatus(res, 409);
     expect(res.body.error).toBe("User is already deleted");
+  });
+
+  it("returns 409 for an account with trips, and keeps it", async () => {
+    const rider = await newRider();
+    const { commute } = await newCommute();
+    await insertTrip(commute, rider.userId);
+
+    const res = await api.delete(`/users/${rider.userId}`).set(auth(superAdmin.token));
+
+    expectStatus(res, 409);
+    expect(res.body.error).toBe(
+      "This account has trips, transactions or payouts on record, so it can't be deleted",
+    );
+    expect(await db("users").where({ id: rider.userId }).first()).toMatchObject({
+      deletedAt: null,
+    });
   });
 
   it("doesn't let a rider delete someone else", async () => {

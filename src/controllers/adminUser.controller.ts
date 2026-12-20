@@ -7,7 +7,7 @@ import { notifyAdminAccess } from "../services/notificationEvents.service.js";
 import { hashPassword } from "../utils/password.js";
 import { AppError } from "../utils/AppError.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
-import { findUserOrThrow, softDeleteAccount } from "./user.controller.js";
+import { findUserOrThrow, deleteAccount } from "./user.controller.js";
 import type { CreateAdminUserInput, UpdateAdminUserInput } from "../schemas/adminUser.schema.js";
 
 const ADMIN_ACTIVITY = { module: "admin", targetType: "adminUser" } as const;
@@ -119,19 +119,19 @@ export async function updateAdminUser(req: Request, res: Response) {
   });
 }
 
-// Soft-deletes the admin's user account (the admin record is kept for history). Same guards as
+// Hard-deletes the admin's user account and admin record (soft delete is disabled for now). Same guards as
 // DELETE /users/:id on an admin: not yourself, and only a system-role admin can delete a system-role admin.
 export async function deleteAdminUser(req: Request, res: Response) {
   const { userId } = req.validated.params as { userId: string };
 
   const existing = await findAdminOrThrow(userId);
 
-  await softDeleteAccount(req, await findUserOrThrow(userId));
+  await deleteAccount(req, await findUserOrThrow(userId));
 
-  // Re-fetched after the delete so the returned user reflects the now-set deletedAt, same as every other
-  // admin endpoint's response shape.
-  const result = await adminUserModel.findByIdWithRelations(userId);
-  sendSuccess(res, "Admin user deleted successfully", result);
+  // Soft delete, disabled for now: the row was kept, so it was re-fetched to return it with deletedAt set.
+  // const result = await adminUserModel.findByIdWithRelations(userId);
+  // sendSuccess(res, "Admin user deleted successfully", result);
+  sendSuccess(res, "Admin user deleted successfully");
 
   logActivity(req, {
     ...ADMIN_ACTIVITY,
@@ -139,6 +139,5 @@ export async function deleteAdminUser(req: Request, res: Response) {
     description: "Deleted an admin",
     targetId: userId,
     before: existing,
-    after: result,
   });
 }

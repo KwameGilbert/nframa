@@ -86,8 +86,7 @@ registry.registerPath({
   path: "/payment-methods/{id}",
   tags: [TAG],
   summary: "Remove a payment method",
-  description:
-    "Soft delete: the record is kept for the audit trail. A payout method that uses it is removed too.",
+  description: "Permanently deletes the record. A payout method that uses it is removed too.",
   request: { params: paymentMethodParamsSchema },
   responses: {
     200: successResponse("Payment method removed successfully"),
@@ -129,7 +128,7 @@ registry.registerPath({
   path: "/admin/payment-methods/{id}",
   tags: [TAG],
   summary: "Remove anyone's payment method",
-  description: "Needs users: delete. Same soft delete as the owner's.",
+  description: "Needs users: delete. Same permanent delete as the owner's.",
   request: { params: paymentMethodParamsSchema },
   responses: {
     200: successResponse("Payment method removed successfully"),
