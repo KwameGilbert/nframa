@@ -4,14 +4,14 @@ import { transactionModel, type Transaction } from "../models/transaction.model.
 import { walletModel } from "../models/wallet.model.js";
 import { settingModel } from "../models/setting.model.js";
 import { userModel } from "../models/user.model.js";
-import { assertPaymentsConfigured, initializeTransaction } from "../services/paystack.service.js";
+import { activePaymentProvider, findPaymentProvider } from "../services/payment.service.js";
 import { confirmTopUp, type TopUpOutcome } from "../services/wallet.service.js";
 import { logActivity } from "../services/activityLog.service.js";
 import { notifyWallet } from "../services/notificationEvents.service.js";
 import { AppError } from "../utils/AppError.js";
 import { CURRENCY, toPesewas } from "../utils/money.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
-import type { ListTransactionsQuery, PaystackEvent, TopUpInput } from "../schemas/wallet.schema.js";
+import type { ListTransactionsQuery, TopUpInput } from "../schemas/wallet.schema.js";
 
 const WALLET_ACTIVITY = { module: "wallets", targetType: "transaction" } as const;
 
@@ -23,7 +23,8 @@ function callerId(req: Request) {
 }
 
 // Records what confirming a top-up did, if anything. actorId is the wallet owner: the webhook has no
-// signed-in user, but the money is theirs. A webhook's payment details (card, customer) are left out.
+// signed-in user, but the money is theirs. A webhook's payment details (card, customer) are left out, under
+// whichever casing the gateway sends them.
 function logOutcome(req: Request, before: Transaction, outcome: TopUpOutcome) {
   const { transaction: after, credited, failedNow } = outcome;
   const activity = {
@@ -32,7 +33,7 @@ function logOutcome(req: Request, before: Transaction, outcome: TopUpOutcome) {
     actorId: after.userId,
     before,
     after,
-    redact: ["data"],
+    redact: ["data", "Data"],
   };
   if (credited) {
     logActivity(req, {
@@ -60,12 +61,6 @@ function logOutcome(req: Request, before: Transaction, outcome: TopUpOutcome) {
   }
 }
 
-// Paystack requires an email; phone-only accounts get a stand-in on a domain that never receives mail.
-async function payerEmail(userId: string) {
-  const user = await userModel.findById(userId);
-  return user?.email ?? `${userId}@${process.env.PAYSTACK_FALLBACK_EMAIL_DOMAIN || "example.com"}`;
-}
-
 export async function getWallet(req: Request, res: Response) {
   const wallet = await walletModel.getWallet(callerId(req));
   sendSuccess(res, "Wallet retrieved successfully", { ...wallet, currency: CURRENCY });
@@ -90,7 +85,7 @@ export async function startTopUp(req: Request, res: Response) {
   const userId = callerId(req);
   const { amount } = req.validated.body as TopUpInput;
 
-  assertPaymentsConfigured();
+  const { name: providerName, provider } = activePaymentProvider();
   const limits = await settingModel.getValues(["wallet.minTopUp", "wallet.maxTopUp"]);
   if (limits["wallet.minTopUp"] > limits["wallet.maxTopUp"]) {
     throw AppError.serviceUnavailable("Top-up limits are misconfigured");
@@ -106,21 +101,21 @@ export async function startTopUp(req: Request, res: Response) {
   const topUp = await transactionModel.createPendingTopUp({
     userId,
     amount,
-    provider: "paystack",
+    provider: providerName,
     providerReference: reference,
   });
 
   let payment;
   try {
-    payment = await initializeTransaction({
-      email: await payerEmail(userId),
-      amountPesewas: toPesewas(amount),
+    const user = await userModel.findById(userId);
+    payment = await provider.startPayment({
       reference,
-      callbackUrl: process.env.PAYSTACK_CALLBACK_URL || undefined,
+      amountPesewas: toPesewas(amount),
+      payer: { userId, email: user?.email ?? null },
       metadata: { userId, transactionId: topUp.id },
     });
   } catch (err) {
-    const reason = "Paystack couldn't start the payment";
+    const reason = `${provider.label} couldn't start the payment`;
     const failed = await transactionModel.markFailed(topUp.id, reason);
     if (failed) logOutcome(req, topUp, { transaction: failed, credited: false, failedNow: reason });
     throw Object.assign(AppError.badGateway("Couldn't start the payment, try again"), {
@@ -130,7 +125,7 @@ export async function startTopUp(req: Request, res: Response) {
 
   sendCreated(res, "Top-up started successfully", {
     reference,
-    authorizationUrl: payment.authorizationUrl,
+    authorizationUrl: payment.checkoutUrl,
     accessCode: payment.accessCode,
     amount: topUp.amount,
     currency: topUp.currency,
@@ -145,7 +140,7 @@ export async function startTopUp(req: Request, res: Response) {
   });
 }
 
-// For the app to call after Paystack's redirect, in case the webhook hasn't arrived yet.
+// For the app to call after the gateway's redirect, in case the webhook hasn't arrived yet.
 export async function verifyTopUp(req: Request, res: Response) {
   const { reference } = req.validated.params as { reference: string };
 
@@ -161,17 +156,21 @@ export async function verifyTopUp(req: Request, res: Response) {
   logOutcome(req, topUp, outcome);
 }
 
-// Public, but only reached with a valid Paystack signature (verifyPaystackSignature). Answers 200 to every
-// signed event it has handled, even one it ignores, or Paystack keeps retrying it.
-export async function handlePaystackWebhook(req: Request, res: Response) {
-  const { event, data } = req.validated.body as PaystackEvent;
+// Public: the gateway's own check (readWebhook) refuses a forged call before anything else happens. Answers 200 to
+// every genuine event it has handled, even one it ignores, or the gateway keeps retrying it. Gateways that aren't
+// active still get theirs handled: payments started before a switch settle here.
+export async function handlePaymentWebhook(req: Request, res: Response) {
+  const { provider: providerName } = req.validated.params as { provider: string };
+  const provider = findPaymentProvider(providerName);
+  if (!provider) {
+    throw AppError.notFound(`Payment provider not found: ${providerName}`);
+  }
 
-  const topUp =
-    event === "charge.success" && data.reference
-      ? await transactionModel.findByReference(data.reference)
-      : undefined;
+  const reference = provider.readWebhook(req);
+  const topUp = reference ? await transactionModel.findByReference(reference) : undefined;
 
-  if (topUp?.type === "topup") {
+  // One gateway can't settle another's payment.
+  if (topUp?.type === "topup" && topUp.provider === providerName) {
     const outcome = await confirmTopUp(topUp);
     sendSuccess(res, "Webhook handled");
     logOutcome(req, topUp, outcome);

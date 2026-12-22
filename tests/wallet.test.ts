@@ -3,8 +3,13 @@ import db from "../src/database/knex.js";
 import { api, auth, expectStatus } from "./helpers/api.js";
 import { signUpByPhone } from "./helpers/actors.js";
 import { trackForCleanup } from "./helpers/cleanup.js";
-import { failPaystackInitFor, forcePaystackResult, signPaystack } from "./helpers/paystack.js";
-import { initializeTransaction } from "../src/services/paystack.service.js";
+import {
+  failPaystackInitFor,
+  forcePaystackResult,
+  paystackRequestFor,
+  signPaystack,
+} from "./helpers/paystack.js";
+import { transactionModel } from "../src/models/transaction.model.js";
 import { walletModel } from "../src/models/wallet.model.js";
 import { settingModel } from "../src/models/setting.model.js";
 import { flushActivityLogs } from "../src/services/activityLog.service.js";
@@ -118,15 +123,14 @@ describe("POST /wallet/topup", () => {
       currency: "GHS",
     });
     // A phone-only rider has no email, so Paystack gets the stand-in one.
-    expect(vi.mocked(initializeTransaction)).toHaveBeenCalledWith(
-      expect.objectContaining({
-        email: `${rider.userId}@example.com`,
-        amountPesewas: 2550,
-        reference,
-      }),
-    );
-
     const row = await transactionByReference(reference);
+    expect(paystackRequestFor(reference)).toMatchObject({
+      email: `${rider.userId}@example.com`,
+      amount: 2550,
+      currency: "GHS",
+      reference,
+      metadata: { userId: rider.userId, transactionId: row.id },
+    });
     expect(row).toMatchObject({
       userId: rider.userId,
       type: "topup",
@@ -238,6 +242,38 @@ describe("POST /webhooks/paystack", () => {
     expectStatus(unknown, 200);
     expect(unknown.body.message).toBe("Webhook ignored");
     expectStatus(other, 200);
+    expect(await transactionByReference(reference)).toMatchObject({ status: "pending" });
+    expect(await balanceOf(rider)).toBe(0);
+  });
+
+  it("refuses a signed body that isn't a Paystack event", async () => {
+    const res = await sendWebhook({ hello: "there" });
+
+    expectStatus(res, 400);
+    expect(res.body.error).toBe("Not a Paystack event");
+  });
+
+  it.each(["not-a-gateway", "constructor"])("404s for an unknown gateway (%s)", async (name) => {
+    const res = await api.post(`/webhooks/${name}`).send(chargeSuccess("NF-anything"));
+
+    expectStatus(res, 404);
+    expect(res.body.error).toBe(`Payment provider not found: ${name}`);
+  });
+
+  it("never settles a top-up that was started on another gateway", async () => {
+    const rider = await newRider();
+    const reference = `NF-other-${rider.userId}`;
+    await transactionModel.createPendingTopUp({
+      userId: rider.userId,
+      amount: 10,
+      provider: "another-gateway",
+      providerReference: reference,
+    });
+
+    const res = await sendWebhook(chargeSuccess(reference));
+
+    expectStatus(res, 200);
+    expect(res.body.message).toBe("Webhook ignored");
     expect(await transactionByReference(reference)).toMatchObject({ status: "pending" });
     expect(await balanceOf(rider)).toBe(0);
   });
@@ -501,6 +537,33 @@ describe("top-up limits set the wrong way round", { concurrent: false }, () => {
       expect(await db("transactions").where({ userId: rider.userId })).toHaveLength(0);
     } finally {
       spy.mockRestore();
+    }
+  });
+});
+
+// Changes PAYMENT_PROVIDER, which every request sees, so this runs on its own.
+describe("after PAYMENT_PROVIDER changes", { concurrent: false }, () => {
+  it("still settles top-ups started on Paystack, and starts no new ones there", async () => {
+    const rider = await newRider();
+    const [byApp, byWebhook] = [await startTopUp(rider, 20), await startTopUp(rider, 5)];
+    process.env.PAYMENT_PROVIDER = "another-gateway";
+
+    try {
+      const verified = await api
+        .post(`/wallet/topup/${byApp.reference}/verify`)
+        .set(auth(rider.token));
+      const webhook = await sendWebhook(chargeSuccess(byWebhook.reference));
+      const topUp = await api.post("/wallet/topup").set(auth(rider.token)).send({ amount: 10 });
+
+      expectStatus(verified, 200);
+      expect(verified.body.data).toMatchObject({ status: "success", provider: "paystack" });
+      expectStatus(webhook, 200);
+      expect(await balanceOf(rider)).toBe(25);
+      // This name isn't a gateway the app has, so starting one is refused before anything is recorded.
+      expectStatus(topUp, 503);
+      expect(await db("transactions").where({ userId: rider.userId })).toHaveLength(2);
+    } finally {
+      process.env.PAYMENT_PROVIDER = "paystack";
     }
   });
 });
