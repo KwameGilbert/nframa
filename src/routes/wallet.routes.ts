@@ -1,17 +1,16 @@
 import { Router } from "express";
 import { validate } from "../middlewares/validate.js";
 import { authenticate } from "../middlewares/authenticate.js";
-import { verifyPaystackSignature } from "../middlewares/paystackSignature.js";
 import { walletPaymentLimit } from "../middlewares/rateLimit.js";
 import {
   listTransactionsQuerySchema,
-  paystackEventSchema,
   topUpReferenceParamsSchema,
   topUpSchema,
+  webhookParamsSchema,
 } from "../schemas/wallet.schema.js";
 import {
   getWallet,
-  handlePaystackWebhook,
+  handlePaymentWebhook,
   listTransactions,
   startTopUp,
   verifyTopUp,
@@ -45,10 +44,10 @@ walletRouter.post(
   verifyTopUp,
 );
 
-// Called by Paystack, so no access token: the signature over the raw body is what proves it's them.
+// Called by payment gateways (/webhooks/paystack), so no access token and no body validation here: each gateway proves a call is
+// its own over the raw body (readWebhook) before anything reads it.
 walletRouter.post(
-  "/webhooks/paystack",
-  verifyPaystackSignature,
-  validate({ body: paystackEventSchema }),
-  handlePaystackWebhook,
+  "/webhooks/:provider",
+  validate({ params: webhookParamsSchema }),
+  handlePaymentWebhook,
 );

@@ -1,6 +1,6 @@
 import { transactionModel, type Transaction } from "../models/transaction.model.js";
 import { walletModel } from "../models/wallet.model.js";
-import { verifyTransaction } from "./paystack.service.js";
+import { findPaymentProvider } from "./payment.service.js";
 import { toPesewas } from "../utils/money.js";
 import { AppError } from "../utils/AppError.js";
 import { createLogger } from "../config/logger.js";
@@ -15,31 +15,37 @@ export interface TopUpOutcome {
   failedNow?: string;
 }
 
-// Asks Paystack how a pending top-up went and settles it. Never trusts a webhook body's amount: the credit
-// happens only when Paystack itself reports success for exactly the amount and currency recorded. Safe to
+// Asks the gateway the top-up was started on (not the active one, which may have changed since) how it went and
+// settles it. Never trusts a webhook body's amount: the credit happens only when the gateway itself reports success for exactly the amount and currency recorded. Safe to
 // call any number of times, concurrently too — settleTopUp credits at most once.
-// Only a reversal or a mismatch fails a top-up. Paystack's "failed" and "abandoned" aren't final: the payer can
-// retry on the same reference and succeed, so the top-up stays pending.
+// Only a reversal or a mismatch fails a top-up. A declined or abandoned payment stays pending: the payer can retry.
 export async function confirmTopUp(topUp: Transaction): Promise<TopUpOutcome> {
   const unchanged = { transaction: topUp, credited: false };
   if (topUp.status !== "pending" || !topUp.providerReference) return unchanged;
 
-  const payment = await verifyTransaction(topUp.providerReference).catch((err: unknown) => {
+  const provider = findPaymentProvider(topUp.provider);
+  if (!provider) {
+    throw Object.assign(AppError.serviceUnavailable("Payments are not configured"), {
+      cause: new Error(`Top-up ${topUp.id} has an unknown provider "${topUp.provider}"`),
+    });
+  }
+
+  const payment = await provider.checkPayment(topUp.providerReference).catch((err: unknown) => {
     if (err instanceof AppError) throw err;
     throw Object.assign(
-      AppError.badGateway("Couldn't check the payment with Paystack, try again"),
+      AppError.badGateway(`Couldn't check the payment with ${provider.label}, try again`),
       { cause: err },
     );
   });
 
   if (payment.status === "reversed") {
-    return failed(topUp, "Paystack reported the payment as reversed");
+    return failed(topUp, `${provider.label} reported the payment as reversed`);
   }
   if (payment.status !== "success") return unchanged;
 
   const expected = toPesewas(topUp.amount);
   if (payment.amountPesewas !== expected || payment.currency !== topUp.currency) {
-    const reason = `Paystack reported ${payment.amountPesewas} pesewas ${payment.currency}, expected ${expected} ${topUp.currency}`;
+    const reason = `${provider.label} reported ${payment.amountPesewas} pesewas ${payment.currency}, expected ${expected} ${topUp.currency}`;
     // Money may have been taken that the wallet doesn't get: needs a person to look at it.
     logger.warn(
       { transactionId: topUp.id, userId: topUp.userId, reason },

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, vi } from "vitest";
 import db from "../src/database/knex.js";
 import { logOutSuperAdmin } from "./helpers/actors.js";
 import { cleanupTestData } from "./helpers/cleanup.js";
+import { answerPaystack } from "./helpers/paystack.js";
 import { seed as bootstrapAdminSeed } from "../src/database/seeds/001_bootstrap_admin.js";
 import { seed as defaultSettingsSeed } from "../src/database/seeds/002_default_settings.js";
 
@@ -118,18 +119,18 @@ vi.mock("../src/services/socialAuth.service.js", async (importActual) => {
   };
 });
 
-// No test calls Paystack: starting and verifying a payment go to tests/helpers/paystack.ts, which tests steer.
-// The webhook signature check stays real, against this test key.
+// No test calls Paystack: requests to its API are answered by tests/helpers/paystack.ts, which tests steer, and every
+// other request goes through untouched. The gateway code and the webhook signature check stay real, against this key.
+process.env.PAYMENT_PROVIDER = "paystack";
 process.env.PAYSTACK_SECRET_KEY = "test-paystack-secret";
-vi.mock("../src/services/paystack.service.js", async (importActual) => {
-  const actual = await importActual<typeof import("../src/services/paystack.service.js")>();
-  const { paystackMock } = await import("./helpers/paystack.js");
-  return {
-    ...actual,
-    initializeTransaction: vi.fn(paystackMock.initialize),
-    verifyTransaction: vi.fn(paystackMock.verify),
-  };
-});
+delete process.env.PAYSTACK_FALLBACK_EMAIL_DOMAIN;
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = input instanceof Request ? input.url : String(input);
+  return url.startsWith("https://api.paystack.co/")
+    ? answerPaystack(url, init)
+    : realFetch(input, init);
+};
 
 // No test calls Expo: sending and receipts go to tests/helpers/pushMock.ts, which tests steer and inspect.
 vi.mock("../src/services/expo.service.js", async () => {
