@@ -1,5 +1,14 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { paystackEventSchema } from "../schemas/wallet.schema.js";
 import { AppError } from "../utils/AppError.js";
+import { CURRENCY } from "../utils/money.js";
+import type {
+  PaymentCheck,
+  PaymentProvider,
+  PaymentWebhook,
+  StartedPayment,
+  StartPaymentInput,
+} from "./payment.service.js";
 
 const BASE_URL = "https://api.paystack.co";
 const TIMEOUT_MS = 10_000;
@@ -19,11 +28,6 @@ function secretKey(): string {
   return key;
 }
 
-// Lets callers refuse early, before recording anything, when payments can't work.
-export function assertPaymentsConfigured() {
-  secretKey();
-}
-
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, {
     ...init,
@@ -37,44 +41,40 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body.data;
 }
 
-export async function initializeTransaction(input: {
-  email: string;
-  amountPesewas: number;
-  reference: string;
-  callbackUrl?: string;
-  metadata?: Record<string, unknown>;
-}) {
-  const data = await call<{ authorization_url: string; access_code: string; reference: string }>(
+// Paystack requires an email; phone-only accounts get a stand-in on a domain that never receives mail.
+function payerEmail({ userId, email }: StartPaymentInput["payer"]) {
+  return email ?? `${userId}@${process.env.PAYSTACK_FALLBACK_EMAIL_DOMAIN || "example.com"}`;
+}
+
+async function startPayment(input: StartPaymentInput): Promise<StartedPayment> {
+  const data = await call<{ authorization_url: string; access_code: string }>(
     "/transaction/initialize",
     {
       method: "POST",
       body: JSON.stringify({
-        email: input.email,
+        email: payerEmail(input.payer),
         amount: input.amountPesewas,
-        currency: "GHS",
+        currency: CURRENCY,
         reference: input.reference,
-        callback_url: input.callbackUrl,
+        callback_url: process.env.PAYSTACK_CALLBACK_URL || undefined,
         metadata: input.metadata,
       }),
     },
   );
-  return {
-    authorizationUrl: data.authorization_url,
-    accessCode: data.access_code,
-    reference: data.reference,
-  };
+  return { checkoutUrl: data.authorization_url, accessCode: data.access_code };
 }
 
-// status is Paystack's: success, failed, reversed, abandoned, ongoing, pending, ...
-export async function verifyTransaction(reference: string) {
+// Paystack's "failed" and "abandoned" aren't final: the payer can retry on the same reference and succeed.
+async function checkPayment(reference: string): Promise<PaymentCheck> {
   const data = await call<{ status: string; amount: number; currency: string }>(
     `/transaction/verify/${encodeURIComponent(reference)}`,
   );
-  return { status: data.status, amountPesewas: data.amount, currency: data.currency };
+  const status = data.status === "success" || data.status === "reversed" ? data.status : "pending";
+  return { status, amountPesewas: data.amount, currency: data.currency };
 }
 
 // Paystack signs each webhook with an HMAC-SHA512 of the raw body, keyed with the secret key.
-export function verifyWebhookSignature(rawBody: Buffer | undefined, signature: unknown): boolean {
+function isSigned(rawBody: Buffer | undefined, signature: unknown): boolean {
   const key = secretKey();
   if (!rawBody || typeof signature !== "string") return false;
 
@@ -82,3 +82,24 @@ export function verifyWebhookSignature(rawBody: Buffer | undefined, signature: u
   const given = Buffer.from(signature);
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
+
+function readWebhook({ rawBody, headers, body }: PaymentWebhook): string | undefined {
+  // First, so an unsigned request is refused before anything reads its body.
+  if (!isSigned(rawBody, headers["x-paystack-signature"])) {
+    throw AppError.unauthorized("Invalid webhook signature");
+  }
+
+  const event = paystackEventSchema.safeParse(body);
+  if (!event.success) {
+    throw AppError.badRequest("Not a Paystack event");
+  }
+  return event.data.event === "charge.success" ? event.data.data.reference : undefined;
+}
+
+export const paystackProvider: PaymentProvider = {
+  label: "Paystack",
+  assertConfigured: () => void secretKey(),
+  startPayment,
+  checkPayment,
+  readWebhook,
+};
