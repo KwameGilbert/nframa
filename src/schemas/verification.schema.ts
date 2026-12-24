@@ -37,11 +37,80 @@ export const documentTypeSchema = z.object({
   isRequired: z.boolean().meta({
     description: "Whether a driver must submit this document type before they can be approved",
   }),
+  deletedAt: z.iso.datetime().nullable().meta({
+    description:
+      "When an admin removed this type; always null unless the list was read with includeRemoved=true",
+  }),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
 
 export type DocumentType = z.infer<typeof documentTypeSchema>;
+
+export const documentTypeParamsSchema = z.object({
+  documentTypeId: z.coerce.number().int().positive(),
+});
+
+export const listDocumentTypesQuerySchema = z.object({
+  includeRemoved: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional()
+    .meta({
+      description:
+        "Also return types an admin has removed (with deletedAt set), so older documents can still be named. Needs verification: read.",
+      example: "true",
+    }),
+});
+
+const documentTypeNameSchema = z.string().trim().min(1).max(100).meta({ example: "Ghana Card" });
+const documentTypeDescriptionSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .nullable()
+  .meta({ example: "Front and back of your Ghana Card" });
+const hasExpirySchema = z.boolean().meta({
+  description: "Whether an uploaded document of this type expires (a year after upload)",
+});
+const isRequiredSchema = z.boolean().meta({
+  description: "Whether a driver must submit this type before they can be approved",
+});
+
+export const createDocumentTypeSchema = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9_]+$/, "Use capital letters, digits and underscores only")
+      .max(50)
+      .optional()
+      .meta({
+        description:
+          "Machine identifier; derived from name when left out (Ghana Card → GHANA_CARD). Can't be changed later.",
+        example: "GHANA_CARD",
+      }),
+    name: documentTypeNameSchema,
+    description: documentTypeDescriptionSchema.optional(),
+    hasExpiry: hasExpirySchema.default(false),
+    isRequired: isRequiredSchema.default(true),
+  })
+  .meta({ description: "Add a document type drivers can be asked to submit (admin only)" });
+
+export type CreateDocumentTypeInput = z.infer<typeof createDocumentTypeSchema>;
+
+// code is left out on purpose: clients may key off it, and existing documents were filed under it.
+export const updateDocumentTypeSchema = z
+  .object({
+    name: documentTypeNameSchema.optional(),
+    description: documentTypeDescriptionSchema.optional(),
+    hasExpiry: hasExpirySchema.optional(),
+    isRequired: isRequiredSchema.optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0, "Send at least one field to change")
+  .meta({ description: "Change a document type's name, description, expiry or required flag" });
+
+export type UpdateDocumentTypeInput = z.infer<typeof updateDocumentTypeSchema>;
 
 export const verificationDocumentResponseSchema = z.object({
   id: z.uuid(),

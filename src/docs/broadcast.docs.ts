@@ -12,7 +12,6 @@ import {
   updateBroadcastSchema,
 } from "../schemas/broadcast.schema.js";
 
-const TAG = "Broadcasts";
 const NOT_FOUND_EXAMPLE = "Broadcast not found: 5b1f0c7e-2d3a-4c8e-9f61-7a2b3c4d5e6f";
 const notFound = errorResponse("No such broadcast", NOT_FOUND_EXAMPLE);
 const unauthorized = errorResponse("Missing or invalid access token");
@@ -26,7 +25,7 @@ const smsTooLong = "The SMS would be 4 messages long; keep it to 3 or set a shor
 registry.registerPath({
   method: "get",
   path: "/admin/broadcasts",
-  tags: [TAG],
+  tags: ["Admin - Broadcasts"],
   summary: "List broadcasts (needs broadcasts: read)",
   description:
     "The Broadcast Studio's history, newest first: drafts, scheduled ones and everything sent or cancelled. Filter by status, audience, a channel it uses, words in the title, or a creation date range (UTC days).",
@@ -43,7 +42,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/admin/broadcasts/audience-preview",
-  tags: [TAG],
+  tags: ["Admin - Broadcasts"],
   summary: "Count who a broadcast would reach (needs broadcasts: read)",
   description:
     "Before sending: how many active riders/drivers are in the audience, and how many of them each channel reaches right now (in-app: all of them; push: those with a device that has opened the app recently; SMS: those with a phone number; email: those with an email address). Staff, suspended and deleted accounts are never included.",
@@ -60,7 +59,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/admin/broadcasts/sms-balance",
-  tags: [TAG],
+  tags: ["Admin - Broadcasts"],
   summary: "SMS units left (needs broadcasts: read)",
   description:
     "Asked of the SMS provider (Arkesel) on each call. Show it next to the audience preview: an SMS broadcast costs about reachable.sms × smsSegments units, and sign-in codes come out of the same units, so keep enough for them.",
@@ -80,7 +79,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/admin/broadcasts/{id}",
-  tags: [TAG],
+  tags: ["Admin - Broadcasts"],
   summary: "Get a broadcast (needs broadcasts: read)",
   security: [{ bearerAuth: [] }],
   request: { params: broadcastParamsSchema },
@@ -96,7 +95,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/admin/broadcasts",
-  tags: [TAG],
+  tags: ["Admin - Broadcasts"],
   summary: "Draft a broadcast (needs broadcasts: create)",
   description: `Always saved as a draft; set when it goes out with POST /admin/broadcasts/{id}/schedule. With sms as a channel, the SMS text (smsText, or "title: body" without it) must fit in 3 SMS, or it's refused with 400. smsSegments in the response says how many SMS it is.`,
   security: [{ bearerAuth: [] }],
@@ -114,7 +113,7 @@ registry.registerPath({
 registry.registerPath({
   method: "patch",
   path: "/admin/broadcasts/{id}",
-  tags: [TAG],
+  tags: ["Admin - Broadcasts"],
   summary: "Edit a draft or scheduled broadcast (needs broadcasts: update)",
   description:
     "Changes only the fields sent; a scheduled broadcast keeps its time (move it with POST /admin/broadcasts/{id}/schedule). Once it is sending, sent, cancelled or failed it can't be edited (409).",
@@ -139,7 +138,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/admin/broadcasts/{id}/schedule",
-  tags: [TAG],
+  tags: ["Admin - Broadcasts"],
   summary: "Schedule or reschedule a broadcast (needs broadcasts: update)",
   description:
     "Sets when a draft goes out, or moves a scheduled one. The time must be at least a minute from now and at most 90 days ahead; it is sent within a minute of it. Cancel it with POST /admin/broadcasts/{id}/cancel.",
@@ -167,7 +166,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/admin/broadcasts/{id}/cancel",
-  tags: [TAG],
+  tags: ["Admin - Broadcasts"],
   summary: "Cancel a scheduled broadcast (needs broadcasts: update)",
   description:
     "It won't go out and stays in the history as cancelled. Only a scheduled one can be cancelled: delete a draft instead, and one that has started sending can't be called back (409).",
@@ -189,7 +188,7 @@ registry.registerPath({
 registry.registerPath({
   method: "delete",
   path: "/admin/broadcasts/{id}",
-  tags: [TAG],
+  tags: ["Admin - Broadcasts"],
   summary: "Delete a draft broadcast (needs broadcasts: delete)",
   description:
     "Only drafts: anything scheduled or sent stays in the history (cancel a scheduled one instead).",

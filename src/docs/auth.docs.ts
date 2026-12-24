@@ -30,7 +30,7 @@ const accountBlocked = errorResponse(
 registry.registerPath({
   method: "post",
   path: "/auth/login",
-  tags: ["Auth"],
+  tags: ["All Users - Auth"],
   summary: "Log in with email and password",
   description: `Works for any account that has a password set — admins get one at provisioning (POST /admin) or via /auth/password/forgot. Rate limited to 10 failed attempts per email per 15 minutes. ${loginResponseDescription}`,
   request: {
@@ -50,7 +50,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/auth/login/otp",
-  tags: ["Auth"],
+  tags: ["All Users - Auth"],
   summary: "Send a login OTP code (step 1 of OTP login)",
   description: `For phone identifiers, if no account exists yet, role is required and this becomes a signup attempt (the account is created on successful verify). ${reRegistration} Email identifiers are login-only — admin accounts are provisioned via POST /admin, never self-signed-up. The code expires after 5 minutes. A code requested with a phone number is texted, and also emailed to the account's email address if it has one (the same code, so either copy works; an account with no email, a deleted account signing up again and a brand-new number get the text only). The request fails only if no copy could be delivered. Rate limited to 5 codes per phone/email per 15 minutes.`,
   request: {
@@ -94,7 +94,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/auth/login/verify",
-  tags: ["Auth"],
+  tags: ["All Users - Auth"],
   summary: "Verify a login OTP code and get tokens (step 2 of OTP login)",
   description: `Send the same identifier used for /auth/login/otp, plus the code. Creates the account first if this was a phone signup (or reactivates a deleted rider/driver account — see POST /auth/login/otp). Each code allows 5 wrong attempts; rate limited to 10 failed attempts per phone/email per 15 minutes. ${loginResponseDescription}`,
   request: {
@@ -143,7 +143,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/auth/social-login",
-  tags: ["Auth"],
+  tags: ["All Users - Auth"],
   summary: "Sign in or sign up with Google or Apple",
   description: `Send the ID token the Google or Apple SDK gave the app. It's checked against the provider's keys and this app's client ids (GOOGLE_CLIENT_IDS / APPLE_CLIENT_IDS). It signs in to the account this Google/Apple sign-in is linked to; failing that, to the rider or driver account with the email the provider verified, which links it from then on (and marks that email verified). Otherwise it signs up a new account (role required) with the name, verified email and picture from the token, and no phone number: phoneCountryCode/phoneNumber are null until the app adds one (POST /auth/phone/otp, then /auth/phone/verify). Admin accounts can't sign in this way (403). Rate limited to 100 requests per IP per 15 minutes. ${loginResponseDescription}`,
   request: {
@@ -231,7 +231,7 @@ const phonelessRefused = {
 registry.registerPath({
   method: "post",
   path: "/auth/phone/otp",
-  tags: ["Auth"],
+  tags: ["All Users - Auth"],
   summary: "Text a code to the phone number being added (step 1 of adding a phone)",
   description: `${phoneless} The code expires after 5 minutes and only works with POST /auth/phone/verify (a sign-in code won't). Rate limited to 5 codes per phone number per 15 minutes.`,
   security: [{ bearerAuth: [] }],
@@ -257,7 +257,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/auth/phone/verify",
-  tags: ["Auth"],
+  tags: ["All Users - Auth"],
   summary: "Add the phone number with the texted code (step 2 of adding a phone)",
   description: `${phoneless} Send the number and code from step 1, plus a current ID token from the Google/Apple sign-in linked to the account: the code proves the number is theirs, the token that the account is (an access token alone could have been stolen). The token is checked first, so a refused one doesn't use up the code. On success the number is saved as verified, and the account signs in with it from then on too. Returns the account as GET /auth/me does. Each code allows 5 wrong attempts; rate limited to 10 failed attempts per phone number per 15 minutes.`,
   security: [{ bearerAuth: [] }],
@@ -308,7 +308,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/auth/refresh",
-  tags: ["Auth"],
+  tags: ["All Users - Auth"],
   summary: "Exchange a refresh token for a new access/refresh token pair",
   description:
     "The refresh token sent is revoked — store the new pair. Rate limited to 300 requests per IP per 15 minutes.",
@@ -335,7 +335,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/auth/me",
-  tags: ["Auth"],
+  tags: ["All Users - Auth"],
   summary: "Get the signed-in account",
   description:
     "Same account shape as login returns (profile, and for admins adminRole + permissions) — use it to refresh the admin app's view of what the user can do after roles change.",
@@ -350,7 +350,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/auth/logout",
-  tags: ["Auth"],
+  tags: ["All Users - Auth"],
   summary: "Revoke a refresh token session (and stop this device's push notifications)",
   description:
     "Anyone holding the refresh token may call it; no access token needed (the refresh token is the authorization). Revokes that session. Send pushToken (the Expo push token, or a browser's subscription endpoint, as registered with POST /devices) to also stop push notifications to this device: it is removed in the same step, and only from the session's own account, so someone else's device is never touched. The device is not removed when the refresh token is already revoked, expired or unknown. Always 200, even if the refresh token was already invalid or the device wasn't registered, so the response says nothing about either. Recorded in the audit trail as auth.logout (tokens blanked) when a live session was signed out. Not rate limited.",
@@ -371,7 +371,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/auth/password/forgot",
-  tags: ["Auth"],
+  tags: ["All Users - Auth"],
   summary: "Email a password reset code",
   description:
     "Always responds 200 whether or not the email has an account, so it can't be used to discover accounts. Also how a provisioned admin without a password sets their first one. The code expires after 5 minutes. Rate limited to 5 requests per email per 15 minutes.",
@@ -390,7 +390,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/auth/password/reset",
-  tags: ["Auth"],
+  tags: ["All Users - Auth"],
   summary: "Set a new password using the emailed reset code",
   description:
     "Signs the account out of every session; log in again with the new password. Rate limited to 10 failed attempts per email per 15 minutes.",
@@ -413,7 +413,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/auth/password/change",
-  tags: ["Auth"],
+  tags: ["All Users - Auth"],
   summary: "Change the signed-in account's password",
   description:
     "Signs out every other session and returns a fresh token pair — replace the stored tokens with these. Rate limited to 5 failed attempts per account per 15 minutes.",

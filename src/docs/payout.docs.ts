@@ -14,7 +14,6 @@ import {
   updatePayoutMethodSchema,
 } from "../schemas/payout.schema.js";
 
-const TAG = "Payout methods";
 const NOT_FOUND = errorResponse(
   "No such payout method",
   "Payout method not found: 5f0c9c1e-8d3a-4b7e-9a52-6a1f0f3b2c11",
@@ -23,7 +22,7 @@ const NOT_FOUND = errorResponse(
 registry.registerPath({
   method: "post",
   path: "/payout-methods",
-  tags: [TAG],
+  tags: ["Driver - Payout Methods"],
   summary: "Choose where my earnings are paid",
   description:
     "Drivers only. Points at one of the driver's own verified mobile money or bank account payment methods, and says whether payouts are automatic (and from what balance, how often). Only the settings are stored for now — no money moves until payouts are integrated. The first one becomes the primary.",
@@ -49,7 +48,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/payout-methods",
-  tags: [TAG],
+  tags: ["Driver - Payout Methods"],
   summary: "List my payout methods",
   description: "Primary first, then newest.",
   responses: {
@@ -60,7 +59,7 @@ registry.registerPath({
 registry.registerPath({
   method: "patch",
   path: "/payout-methods/{id}",
-  tags: [TAG],
+  tags: ["Driver - Payout Methods"],
   summary: "Change my payout settings or primary method",
   request: {
     params: payoutMethodParamsSchema,
@@ -79,7 +78,7 @@ registry.registerPath({
 registry.registerPath({
   method: "delete",
   path: "/payout-methods/{id}",
-  tags: [TAG],
+  tags: ["Driver - Payout Methods"],
   summary: "Remove a payout method",
   description:
     "The payment method itself stays. If it was the primary, the newest remaining one takes over.",
@@ -93,7 +92,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/admin/payout-methods",
-  tags: [TAG],
+  tags: ["Admin - Payout Methods"],
   summary: "List drivers' payout methods",
   description: "Needs payouts: read.",
   request: { query: adminListPayoutMethodsQuerySchema },
@@ -105,7 +104,7 @@ registry.registerPath({
 registry.registerPath({
   method: "patch",
   path: "/admin/payout-methods/{id}",
-  tags: [TAG],
+  tags: ["Admin - Payout Methods"],
   summary: "Change a driver's payout settings",
   description: "Needs payouts: update.",
   request: {
@@ -122,12 +121,10 @@ registry.registerPath({
   },
 });
 
-const PAYOUTS_TAG = "Payouts";
-
 registry.registerPath({
   method: "post",
   path: "/drivers/me/payouts",
-  tags: [PAYOUTS_TAG],
+  tags: ["Driver - Payouts"],
   summary: "Ask to be paid out",
   description:
     "Drivers only. Held earnings and tips that are due are released first, then the amount leaves the wallet balance at once as a pending payout transaction, so it can't be spent or requested twice. An admin then pays it (it becomes paid) or rejects it (the amount comes back). Only one payout can be waiting at a time. The amount must be at least the payout method's minimumThreshold and at most balance minus heldAmount.",
@@ -147,7 +144,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/drivers/me/payouts",
-  tags: [PAYOUTS_TAG],
+  tags: ["Driver - Payouts"],
   summary: "List my payouts",
   description: "Newest first.",
   request: { query: listPayoutsQuerySchema },
@@ -159,7 +156,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/drivers/me/payouts/{id}/cancel",
-  tags: [PAYOUTS_TAG],
+  tags: ["Driver - Payouts"],
   summary: "Cancel a payout I asked for",
   description:
     "Only while it's still pending (no admin has approved it). The amount goes back to the wallet balance and the payout transaction becomes failed.",

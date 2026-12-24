@@ -42,6 +42,7 @@ const DELETE_ORDER = [
   "sosIncidents",
   "verificationDocumentHistory",
   "verificationDocuments",
+  "documentTypes", // RESTRICT from verificationDocuments: after them
   "vehicles",
   "emergencyContacts",
   "driverCommutes",

@@ -4,7 +4,7 @@ import { estimateFareSchema, fareEstimateResponseSchema } from "../schemas/fare.
 registry.registerPath({
   method: "post",
   path: "/fares/estimate",
-  tags: ["Fares"],
+  tags: ["Driver - Fares", "Rider - Fares"],
   summary: "Estimate the fare for a trip between two points (any signed-in user)",
   description:
     "Distance and duration come from Google routing when it is configured and available, otherwise from the straight-line distance at the trips.fallbackSpeedKmh setting (see routeSource). The rider pays fare + platformFee + bookingFee; the driver earns the fare. Rates and fees are the fares.* and fees.* settings.",

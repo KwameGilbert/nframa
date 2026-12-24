@@ -16,7 +16,7 @@ const unauthorized = errorResponse("Missing or invalid access token");
 registry.registerPath({
   method: "get",
   path: "/wallet",
-  tags: ["Wallet"],
+  tags: ["Driver - Wallet", "Rider - Wallet"],
   summary: "Get my wallet balance (any signed-in user)",
   description:
     "The caller's own wallet. heldAmount is money reserved for accepted trips that haven't been charged yet; availableBalance (balance - heldAmount) is what can be spent. For a driver, pendingBalance is earnings and tips still on hold (finance.earningsHoldHours, default 24h); they move into balance shortly after nextReleaseAt. status is frozen when an admin froze the wallet: money still comes in, nothing goes out (423). An account that has never had money moved has a zero, active wallet.",
@@ -30,7 +30,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/wallet/transactions",
-  tags: ["Wallet"],
+  tags: ["Driver - Wallet", "Rider - Wallet"],
   summary: "List my wallet transactions (any signed-in user)",
   description:
     "The caller's own transactions, newest first, including pending and failed top-ups. Successful ones carry balanceAfter.",
@@ -46,7 +46,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/wallet/topup",
-  tags: ["Wallet"],
+  tags: ["Driver - Wallet", "Rider - Wallet"],
   summary: "Start a wallet top-up (any signed-in user)",
   description:
     "Records a pending top-up and returns the payment gateway's checkout to send the rider to (authorizationUrl, or accessCode for the gateway's mobile SDK when it has one). The gateway is the server's choice (Paystack for now), so open whatever URL comes back. The wallet is credited once the payment is confirmed — by the gateway's webhook, or by POST /wallet/topup/{reference}/verify after the redirect back. The amount must be within the wallet.minTopUp and wallet.maxTopUp settings.",
@@ -68,7 +68,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/wallet/topup/{reference}/verify",
-  tags: ["Wallet"],
+  tags: ["Driver - Wallet", "Rider - Wallet"],
   summary: "Confirm one of my top-ups with the payment gateway (any signed-in user)",
   description:
     "For the app to call when the rider returns from the checkout, in case the webhook is late. If the top-up is still pending, asks the gateway it was started on and credits the wallet when the payment succeeded for the recorded amount and currency (a mismatch, or a reversal, marks it failed). A declined or abandoned payment leaves it pending, since the rider can retry on the same checkout. Safe to call repeatedly: a top-up is credited once. Returns the transaction, which may still be pending. Top-up starts and verifies share a per-account rate limit.",
@@ -93,7 +93,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/webhooks/paystack",
-  tags: ["Wallet"],
+  tags: ["System - Webhooks"],
   summary: "Paystack webhook (called by Paystack, not by apps)",
   description:
     "Paystack posts payment events here. Each payment gateway has its own /webhooks/{name} path; a name the server has no gateway for answers 404. No access token: the x-paystack-signature header (HMAC-SHA512 of the raw body with the Paystack secret key) must match, or the request is refused with no effect. On charge.success for a pending top-up, the payment is re-checked with Paystack (the event's own amount is never trusted) and the wallet credited once, however many times the event is delivered. Every correctly signed event gets 200, including ones for unknown references or other event types, so Paystack stops retrying.",
