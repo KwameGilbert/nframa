@@ -36,11 +36,14 @@ export async function listDocumentTypes(req: Request, res: Response) {
 
 // "Ghana Card (front)" → "GHANA_CARD_FRONT"
 function codeFromName(name: string): string {
+  // Split and join rather than trimming "_" with a regex, which backtracks badly on a long run of them.
   const code = name
     .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 50);
+    .split(/[^A-Z0-9]+/)
+    .filter(Boolean)
+    .join("_")
+    .slice(0, 50)
+    .replace(/_$/, "");
   if (!code) {
     throw AppError.badRequest("Can't make a code from this name: send a code");
   }

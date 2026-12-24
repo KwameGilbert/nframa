@@ -29,6 +29,7 @@ registry.registerPath({
   responses: {
     200: successResponse("Document types retrieved successfully", z.array(documentTypeSchema)),
     401: errorResponse("Missing or invalid access token"),
+    429: errorResponse("Too many requests from this account; try again later"),
     403: errorResponse("includeRemoved=true without verification: read"),
   },
 });
@@ -48,6 +49,7 @@ registry.registerPath({
     201: successResponse("Document type created successfully", documentTypeSchema),
     400: errorResponse("Validation error"),
     401: errorResponse("Missing or invalid access token"),
+    429: errorResponse("Too many requests from this account; try again later"),
     403: errorResponse("Missing permission: create on verification"),
     409: errorResponse(
       "A document type in use already has this code",
@@ -72,6 +74,7 @@ registry.registerPath({
     200: successResponse("Document type updated successfully", documentTypeSchema),
     400: errorResponse("Validation error"),
     401: errorResponse("Missing or invalid access token"),
+    429: errorResponse("Too many requests from this account; try again later"),
     403: errorResponse("Missing permission: update on verification"),
     404: errorResponse("Document type not found, or removed", "Document type not found: 7"),
   },
@@ -90,6 +93,7 @@ registry.registerPath({
     200: successResponse("Document type removed successfully", documentTypeSchema),
     400: errorResponse("Validation error"),
     401: errorResponse("Missing or invalid access token"),
+    429: errorResponse("Too many requests from this account; try again later"),
     403: errorResponse("Missing permission: delete on verification"),
     404: errorResponse("Document type not found, or already removed", "Document type not found: 7"),
   },

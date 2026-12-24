@@ -87,3 +87,6 @@ export const supportMessageLimit = limitBy(byUser, 120);
 export const payoutLimit = limitBy(byUser, 20);
 // Per account. The admin overview only reads the database: a flood guard for a page that runs several queries.
 export const overviewLimit = limitBy(byUser, 120);
+// Per account. Listing document types (the driver app reads it on every upload screen) and the admin edits to
+// them: a flood guard well above both.
+export const documentTypeLimit = limitBy(byUser, 300);

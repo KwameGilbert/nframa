@@ -2,6 +2,7 @@ import { Router } from "express";
 import { authenticate } from "../middlewares/authenticate.js";
 import { requirePermission } from "../middlewares/authorize.js";
 import { validate } from "../middlewares/validate.js";
+import { documentTypeLimit } from "../middlewares/rateLimit.js";
 import { uploadSingleFile } from "../middlewares/upload.js";
 import {
   listDocumentTypes,
@@ -35,6 +36,7 @@ export const verificationRouter = Router();
 verificationRouter.get(
   "/document-types",
   authenticate,
+  documentTypeLimit,
   validate({ query: listDocumentTypesQuerySchema }),
   listDocumentTypes,
 );
@@ -43,6 +45,7 @@ verificationRouter.get(
 verificationRouter.post(
   "/document-types",
   authenticate,
+  documentTypeLimit,
   requirePermission("verification", "create"),
   validate({ body: createDocumentTypeSchema }),
   createDocumentType,
@@ -51,6 +54,7 @@ verificationRouter.post(
 verificationRouter.patch(
   "/document-types/:documentTypeId",
   authenticate,
+  documentTypeLimit,
   requirePermission("verification", "update"),
   validate({ params: documentTypeParamsSchema, body: updateDocumentTypeSchema }),
   updateDocumentType,
@@ -59,6 +63,7 @@ verificationRouter.patch(
 verificationRouter.delete(
   "/document-types/:documentTypeId",
   authenticate,
+  documentTypeLimit,
   requirePermission("verification", "delete"),
   validate({ params: documentTypeParamsSchema }),
   deleteDocumentType,
