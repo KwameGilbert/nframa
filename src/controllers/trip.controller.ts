@@ -269,8 +269,10 @@ export async function requestTrip(req: Request, res: Response) {
     driverProfileModel.findById(commute.userId),
     userModel.findById(commute.userId),
   ]);
+  // An offline driver isn't taking bookings: their commutes are hidden from search, and refused here too.
   const driverCanDrive =
     driverProfile?.verificationStatus === "approved" &&
+    driverProfile.isOnline &&
     driver?.status === "active" &&
     !driver.deletedAt;
   if (!commute.isActive || !driverProfile || !driverCanDrive) {
@@ -503,6 +505,11 @@ export async function declineTrip(req: Request, res: Response) {
 
   sendSuccess(res, "Trip declined successfully", tripView(after, before.trip.driverUserId));
 
+  announceDecline(req, before, after, "Declined a trip request");
+}
+
+// Tells the rider (socket event, plus the in-app notice and email) and records the decline.
+function announceDecline(req: Request, before: TripDetail, after: TripDetail, description: string) {
   emitToUser(after.trip.riderUserId, "trip:declined", {
     ...tripEvent(after),
     reason: after.trip.cancellationReason,
@@ -511,11 +518,36 @@ export async function declineTrip(req: Request, res: Response) {
   logActivity(req, {
     ...TRIP_ACTIVITY,
     action: "trip.decline",
-    description: "Declined a trip request",
-    targetId: id,
+    description,
+    targetId: after.trip.id,
     before: tripView(before, null),
     after: tripView(after, null),
   });
+}
+
+export const DRIVER_OFFLINE_REASON = "The driver isn't taking bookings right now";
+
+// Called when a driver goes offline: their pending requests are declined, so riders aren't left waiting on
+// someone who won't answer. Accepted trips stay booked: the driver still has to do them (or cancel them one
+// by one, which releases the rider's money). A request settled first by someone else is skipped. Best effort,
+// like the overlap check: a request that passed its check just before the switch can still land pending, but
+// it can't be accepted (lockBookableCommute) and expires.
+export async function declinePendingRequests(req: Request, driverUserId: string): Promise<number> {
+  let declined = 0;
+  for (const id of await tripModel.pendingIdsForDriver(driverUserId)) {
+    const before = await tripModel.findDetail(id);
+    if (!before) continue;
+    try {
+      await tripModel.declineTrip(id, DRIVER_OFFLINE_REASON);
+    } catch (err) {
+      if (err instanceof AppError && err.statusCode === 409) continue;
+      throw err;
+    }
+    const after = (await tripModel.findDetail(id)) as TripDetail;
+    announceDecline(req, before, after, "Declined a trip request: the driver went offline");
+    declined++;
+  }
+  return declined;
 }
 
 // The driver's manifest for one date's run: every trip on it, plus the seats and the route sheet of confirmed

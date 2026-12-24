@@ -41,7 +41,10 @@ const driverProfileFieldsSchema = z
   .object({
     ghanaCardNumber: z.string().min(1).meta({ example: "GHA-123456789-0" }),
     address: z.string().min(1).meta({ example: "12 Oxford St, Osu, Accra" }),
-    isOnline: z.boolean(),
+    isOnline: z.boolean().meta({
+      description:
+        "Whether the driver is taking bookings (the online switch in the driver app). Offline: none of their commutes appear in GET /trips/available for any date, new requests to them are refused (409), and switching from online to offline declines their pending requests, telling each rider. Accepted trips stay booked and still have to be done (or cancelled one by one).",
+    }),
     autoAcceptBookings: z.boolean(),
   })
   .partial();

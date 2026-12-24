@@ -3,6 +3,7 @@ import { driverProfileModel } from "../models/driverProfile.model.js";
 import { logActivity } from "../services/activityLog.service.js";
 import { AppError } from "../utils/AppError.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
+import { declinePendingRequests } from "./trip.controller.js";
 import type {
   CreateDriverProfileInput,
   UpdateDriverProfileInput,
@@ -104,6 +105,10 @@ export async function updateDriverProfile(req: Request, res: Response) {
   }
 
   await driverProfileModel.updateProfile(userId, input);
+  // Going offline means not taking bookings: their waiting requests are declined (accepted trips stay).
+  if (existing.driver.isOnline && input.isOnline === false) {
+    await declinePendingRequests(req, userId);
+  }
 
   const result = await driverProfileModel.findByIdWithRelations(userId);
 
