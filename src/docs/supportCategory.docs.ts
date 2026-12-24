@@ -7,7 +7,6 @@ import {
   updateSupportCategorySchema,
 } from "../schemas/supportCategory.schema.js";
 
-const TAG = "Support";
 const unauthorized = errorResponse("Missing or invalid access token");
 const NOT_FOUND = errorResponse(
   "No such category",
@@ -21,7 +20,7 @@ const DUPLICATE = errorResponse(
 registry.registerPath({
   method: "get",
   path: "/support/categories",
-  tags: [TAG],
+  tags: ["Driver - Support", "Rider - Support"],
   summary: "List the categories I can open a ticket under (any signed-in user)",
   description:
     "The active categories meant for everyone or for the caller's role (riders don't see driver-only ones such as payouts), ordered as staff arranged them. Pick one when opening a ticket. Staff calling it get every active category. Rate limited per account (300 per 15 minutes, shared by every support read).",
@@ -39,7 +38,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/admin/support/categories",
-  tags: [TAG],
+  tags: ["Admin - Support"],
   summary: "List every support category (needs support: read)",
   description:
     "Active and inactive categories, ordered by sortOrder then name, each with its audience, default priority and ticketCount (tickets filed under it, any status). Not paginated. Needs support: read.",
@@ -57,7 +56,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/admin/support/categories",
-  tags: [TAG],
+  tags: ["Admin - Support"],
   summary: "Create a support category (needs support: create)",
   description:
     "name (2 to 60 characters) must be unique ignoring case. audience limits who can pick it (all, rider or driver; default all), defaultPriority is the priority new tickets in it start with (default normal), and sortOrder places it in the list (lower first, default 0). Recorded in the audit trail (supportCategory.create). Needs support: create.",
@@ -80,7 +79,7 @@ registry.registerPath({
 registry.registerPath({
   method: "patch",
   path: "/admin/support/categories/{id}",
-  tags: [TAG],
+  tags: ["Admin - Support"],
   summary: "Update a support category (needs support: update)",
   description:
     "Send only the fields to change (at least one). Set isActive to false to stop users picking it: its existing tickets keep it. Changing defaultPriority doesn't touch existing tickets. The before and after are recorded in the audit trail (supportCategory.update). Needs support: update.",
@@ -105,7 +104,7 @@ registry.registerPath({
 registry.registerPath({
   method: "delete",
   path: "/admin/support/categories/{id}",
-  tags: [TAG],
+  tags: ["Admin - Support"],
   summary: "Delete an unused support category (needs support: delete)",
   description:
     "Only a category no ticket was ever filed under can be deleted; deactivate a used one instead (PATCH with isActive false). Recorded in the audit trail (supportCategory.delete). Needs support: delete.",

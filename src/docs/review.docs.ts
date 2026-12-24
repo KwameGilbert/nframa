@@ -24,7 +24,7 @@ const userNotFound = errorResponse("No user has this id", `User not found: ${USE
 registry.registerPath({
   method: "post",
   path: "/trips/{tripId}/reviews",
-  tags: ["Reviews"],
+  tags: ["Driver - Reviews", "Rider - Reviews"],
   summary: "Review a completed trip (its rider or its driver)",
   description:
     "The rider reviews the driver and the driver reviews the rider, once each per trip. Only a completed trip can be reviewed. A rider can add a tip (tip): it is moved from their wallet to the driver's in the same step as the review (two `tip` ledger rows), and fails with 409 if their available balance doesn't cover it, in which case no review is saved. Drivers can't tip.",
@@ -52,7 +52,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/trips/{tripId}/reviews",
-  tags: ["Reviews"],
+  tags: ["Admin - Reviews", "Driver - Reviews", "Rider - Reviews"],
   summary: "Get a trip's reviews (its rider or driver, or an admin with trips: read)",
   description: "Both directions, oldest first: at most one from the rider and one from the driver.",
   security: [{ bearerAuth: [] }],
@@ -72,7 +72,7 @@ registry.registerPath({
 registry.registerPath({
   method: "patch",
   path: "/reviews/{id}",
-  tags: ["Reviews"],
+  tags: ["Driver - Reviews", "Rider - Reviews"],
   summary: "Edit your review",
   description:
     "Only the reviewer can edit, and only the rating, comment and tags. The tip was paid with the review and can't change.",
@@ -93,7 +93,7 @@ registry.registerPath({
 registry.registerPath({
   method: "delete",
   path: "/reviews/{id}",
-  tags: ["Reviews"],
+  tags: ["Admin - Reviews"],
   summary: "Delete a review (moderation, admins with users: delete)",
   description: "Removes the review for everyone. A tip that came with it is not refunded.",
   security: [{ bearerAuth: [] }],
@@ -110,7 +110,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/users/{userId}/reviews",
-  tags: ["Reviews"],
+  tags: ["Admin - Reviews", "Driver - Reviews", "Rider - Reviews"],
   summary: "List reviews a user received (the user themselves, or an admin with users: read)",
   description:
     "Newest first. Each entry has the reviewer's first name and avatar; admins see the full name.",
@@ -131,7 +131,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/users/{userId}/ratings/summary",
-  tags: ["Reviews"],
+  tags: ["Driver - Reviews", "Rider - Reviews"],
   summary: "Get a user's average rating and star breakdown",
   description:
     "A driver's rating is visible to any signed-in user. A rider's is only for the rider themselves or an admin with users: read.",

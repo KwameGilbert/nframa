@@ -28,7 +28,7 @@ const locationBody = { content: { "application/json": { schema: tripLocationSche
 registry.registerPath({
   method: "get",
   path: "/trips/available",
-  tags: ["Trips"],
+  tags: ["Rider - Trips"],
   summary: "Find commutes to ride on a date and the days after it (riders)",
   description:
     "Runs of commutes whose start is within the trips.availabilityRadiusKm setting of the rider's location, on every date from the given date (today by default; it can't be in the past or beyond the window) up to trips.bookingWindowDays ahead: active, running that weekday, with an approved and active driver, not yet departed (for today), and with a seat left on that date. One item per commute and date (tripDate), earliest date first, then nearest start, then earliest departure. No fare per item: ask POST /fares/estimate with the pickup and drop-off.",
@@ -49,7 +49,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/trips",
-  tags: ["Trips"],
+  tags: ["Rider - Trips"],
   summary: "Request a seat on a commute (riders)",
   description: [
     "Checks, in order: the caller is a rider with a rider profile; the commute exists, is active and its driver approved; it isn't the caller's own; it runs on tripDate's weekday and tripDate is within the booking window; pickup and drop-off are each within trips.routeToleranceKm of the commute's start-to-end line, with pickup before drop-off in the direction of travel; the scheduled pickup (departure plus the share of the commute's driving time up to the pickup) is still ahead; the rider's available balance covers the total; and the rider has no other trip overlapping in time.",
@@ -84,7 +84,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/trips",
-  tags: ["Trips"],
+  tags: ["Driver - Trips", "Rider - Trips"],
   summary: "List my trips (riders: their own; drivers: trips on their commutes)",
   description:
     "upcoming: pending, accepted or boarded and not over yet (boarded, or the drop-off still ahead), soonest first. past: everything else, newest first. Pending requests past their expiry show as expired, and trips left unfinished trips.staleAfterHours after their scheduled drop-off are settled first (accepted: no_show by the system, hold released; boarded: completed, driver paid).",
@@ -102,7 +102,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/trips/{id}",
-  tags: ["Trips"],
+  tags: ["Admin - Trips", "Driver - Trips", "Rider - Trips"],
   summary: "Get a trip (its rider, its driver, or an admin with trips: read)",
   description:
     "The trip with its commute, driver, rider, vehicle, seats left on that date, the other riders with a confirmed seat (first name and photo only) and every confirmed rider's pickup and drop-off as stops in route order. Until the rider's own trip is accepted, the rider sees no other riders and only their own two stops. The boarding code is shown to the rider only. Once boarded, it carries waitMinutes and waitCharge, and driverEarnings includes the wait charge. Unfinished trips are settled first, as in GET /trips. Once the trip is accepted, the driver's phone is shown to the rider, the rider's phone to the driver, and the vehicle's plate to both.",
@@ -120,7 +120,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/trips/{id}/cancel",
-  tags: ["Trips"],
+  tags: ["Driver - Trips", "Rider - Trips"],
   summary: "Cancel a trip (its rider before boarding, or its driver once accepted)",
   description:
     "The rider can cancel a pending or accepted trip; the driver an accepted one. Cancelling an accepted trip frees its seat and releases the held money back to the rider's available balance (nothing is charged).",
@@ -148,7 +148,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/trips/{id}/accept",
-  tags: ["Trips"],
+  tags: ["Driver - Trips"],
   summary: "Accept a pending trip request (the trip's driver)",
   description:
     "In one transaction: locks the commute (so simultaneous accepts on it run one at a time and can never hand out the same seat), re-checks that the commute is active, its driver still approved, active and not deleted, the request still pending and unexpired, and a seat left, then holds the trip's total in the rider's wallet and marks it accepted. If the rider's available balance no longer covers the total, nothing is held and the trip stays pending. A request past its expiry is marked expired and refused. Returns the trip as the driver sees it: never the boarding code, but the rider's phone now that it's accepted.",
@@ -174,7 +174,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/trips/{id}/decline",
-  tags: ["Trips"],
+  tags: ["Driver - Trips"],
   summary: "Decline a pending trip request (the trip's driver)",
   description:
     "Only a pending request can be declined; an accepted trip is cancelled with POST /trips/{id}/cancel instead. A pending request holds no money and takes no seat, so nothing moves. The reason (optional) is stored as cancellationReason, with cancelledBy driver.",
@@ -203,7 +203,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/commutes/{id}/trips",
-  tags: ["Trips"],
+  tags: ["Admin - Trips", "Driver - Trips"],
   summary: "A commute's trips on a date: the driver's manifest (its driver, or commutes: read)",
   description:
     "Every trip on one date's run of the commute (today by default; any date), soonest pickup first, optionally filtered by status and paginated. Each item has the rider's id, full name and photo; the rider's phone only for the commute's driver (never an admin), once the trip is accepted (or boarded, completed). Never a boarding code. Alongside: the commute's capacity, the seats left on that date, and stops, the route sheet of every accepted and boarded rider's pickup and drop-off in route order with their first name (not paginated or filtered). Pending requests past their expiry show as expired, and trips left unfinished trips.staleAfterHours after their scheduled drop-off are settled first (accepted: no_show by the system, hold released; boarded: completed, driver paid).",
@@ -225,7 +225,7 @@ registry.registerPath({
 registry.registerPath({
   method: "put",
   path: "/trips/{id}/location",
-  tags: ["Trips"],
+  tags: ["Rider - Trips"],
   summary: "Share the rider's location while waiting (the trip's rider)",
   description:
     "The rider's app sends its location every few seconds while the trip is accepted, from trips.boardingEarlyMinutes before the scheduled pickup. The boarding scan needs it: no older than trips.locationMaxAgeSeconds and within trips.boardingRadiusMeters of the driver. Only the latest location is kept; it is shown to nobody. Not in the activity log.",
@@ -251,7 +251,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/trips/{id}/arrived",
-  tags: ["Trips"],
+  tags: ["Driver - Trips"],
   summary: "Mark arrival at the pickup (the trip's driver)",
   description:
     "The driver, at the pickup point, with their current location. Needs an accepted trip inside the boarding window (trips.boardingEarlyMinutes before the scheduled pickup to trips.boardingLateMinutes after it), and the driver within trips.boardingRadiusMeters of the pickup. Wait time counts from this mark (or from the scheduled pickup, if the driver came early). Only the first mark counts: marking again returns the trip unchanged. Returns the trip as the driver sees it.",
@@ -277,7 +277,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/trips/board",
-  tags: ["Trips"],
+  tags: ["Driver - Trips"],
   summary: "Board a rider by scanning their code (drivers)",
   description: [
     "The driver scans the rider's boarding code and sends their own location. Checks, in order: the code belongs to a trip on the caller's commutes (any other code, including another driver's, is the same 404, so codes can't be probed); the trip is accepted; now is inside the boarding window (trips.boardingEarlyMinutes before the scheduled pickup to trips.boardingLateMinutes after it); the driver is within trips.boardingRadiusMeters of the pickup; and the rider's shared location (PUT /trips/{id}/location) is no older than trips.locationMaxAgeSeconds and within trips.boardingRadiusMeters of the driver.",
@@ -306,7 +306,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/trips/{id}/complete",
-  tags: ["Trips"],
+  tags: ["Driver - Trips"],
   summary: "Complete a boarded trip (the trip's driver)",
   description:
     "Credits the driver with driverEarnings (fare + waitCharge) as a pending driverEarning, once (a second or simultaneous complete is refused), records the platform fee plus booking fee on the platform account, and marks the trip completed. The earning sits in the driver's pendingBalance for finance.earningsHoldHours (default 24h) after completion, then is released into their balance. The rider isn't charged again. A boarded trip nobody completes is completed the same way trips.staleAfterHours after its scheduled drop-off, when it is next read.",
@@ -329,7 +329,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/trips/{id}/no-show",
-  tags: ["Trips"],
+  tags: ["Driver - Trips"],
   summary: "Report that the rider didn't show up (the trip's driver)",
   description:
     'Only for an accepted trip, once the boarding window has closed (trips.boardingLateMinutes after the scheduled pickup). Releases the hold back to the rider: nobody is charged or paid. The trip becomes no_show with cancelledBy driver and cancellationReason "Rider did not show up". An accepted trip nobody scans or reports becomes no_show by the system (cancelledBy system) trips.staleAfterHours after its scheduled drop-off, when it is next read.',
@@ -355,7 +355,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/admin/trips",
-  tags: ["Trips"],
+  tags: ["Admin - Trips"],
   summary: "List all trips across the platform (admins)",
   description:
     "Allows admins with trips: read to view and filter all trips on the platform by status, rider, driver, commute, date, or search term. Results are paginated and ordered newest first.",
@@ -372,7 +372,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/admin/trips/{id}",
-  tags: ["Trips"],
+  tags: ["Admin - Trips"],
   summary: "Get everything about one trip (admins)",
   description:
     "Needs trips: read. A full overview: the trip with its fare breakdown, timeline and locations; its commute; the rider and the driver (account status, driver verification) and the vehicle; the whole run (every trip on the same commute and date, with status, so you can see who joined, who was declined or cancelled, and the seats taken); the money (what the rider paid, what the driver received, what is still held, what the platform kept once completed, and every ledger row); and the change history from the audit trail. Left out on purpose: the boarding code, and phone numbers and emails (look the people up with GET /users/{id}, which needs users: read).",
@@ -390,7 +390,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/admin/trips/{tripId}/cancel",
-  tags: ["Trips"],
+  tags: ["Admin - Trips"],
   summary: "Cancel any pending or accepted trip (admins)",
   description:
     "Allows admins with trips: delete to cancel a trip. If the trip was accepted, any held funds are released back to the rider's wallet.",

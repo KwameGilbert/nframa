@@ -14,7 +14,7 @@ import {
 } from "../schemas/finance.schema.js";
 
 const common = {
-  tags: ["Finance"],
+  tags: ["Admin - Finance"],
   security: [{ bearerAuth: [] }],
 };
 

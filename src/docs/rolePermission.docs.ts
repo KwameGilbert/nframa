@@ -16,7 +16,7 @@ const systemRole = errorResponse(
 registry.registerPath({
   method: "get",
   path: "/roles/{id}/permissions",
-  tags: ["Role Permissions"],
+  tags: ["Admin - Role Permissions"],
   summary: "Get a role's permissions",
   description: "Needs roles: read.",
   security: [{ bearerAuth: [] }],
@@ -35,7 +35,7 @@ registry.registerPath({
 registry.registerPath({
   method: "put",
   path: "/roles/{id}/permissions/{module}",
-  tags: ["Role Permissions"],
+  tags: ["Admin - Role Permissions"],
   summary: "Set a role's access to one module",
   description:
     "Sets all four actions for the module; ones left out are false. All false removes the module from the role. Needs roles: update.",
@@ -58,7 +58,7 @@ registry.registerPath({
 registry.registerPath({
   method: "delete",
   path: "/roles/{id}/permissions/{module}",
-  tags: ["Role Permissions"],
+  tags: ["Admin - Role Permissions"],
   summary: "Remove a role's access to one module",
   description: "Needs roles: update.",
   security: [{ bearerAuth: [] }],
