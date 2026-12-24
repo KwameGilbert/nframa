@@ -19,6 +19,7 @@ import { emitToUser } from "../services/socket.service.js";
 import { uploadFile } from "../services/storage.service.js";
 import { AppError } from "../utils/AppError.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
+import { declinePendingRequests } from "./trip.controller.js";
 import type {
   CreateUserInput,
   UpdateUserInput,
@@ -150,7 +151,8 @@ export async function updateUser(req: Request, res: Response) {
   if (profile && target.role !== "driver") {
     throw AppError.badRequest("profile can only be set for driver accounts");
   }
-  if (profile && !(await driverProfileModel.findById(id))) {
+  const existingProfile = profile ? await driverProfileModel.findById(id) : undefined;
+  if (profile && !existingProfile) {
     throw AppError.badRequest("This driver has no profile yet — create one first via POST /driver");
   }
 
@@ -184,6 +186,10 @@ export async function updateUser(req: Request, res: Response) {
 
   if (!user) {
     throw AppError.notFound(`User not found: ${id}`);
+  }
+  // Going offline means not taking bookings: their waiting requests are declined (accepted trips stay).
+  if (existingProfile?.isOnline && profile?.isOnline === false) {
+    await declinePendingRequests(req, id);
   }
 
   sendSuccess(res, "User updated successfully", user);

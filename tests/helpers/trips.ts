@@ -154,13 +154,14 @@ export async function addCommute(driver: { token: string }, fields: CommuteField
   return res.body.data as TestCommute;
 }
 
-// An approved driver with a vehicle and a commute riders can book: every day of the week, on the Accra route
-// unless overridden. Book it for tomorrow() so the time of day never matters.
+// An approved, online driver with a vehicle and a commute riders can book: every day of the week, on the Accra
+// route unless overridden. Book it for tomorrow() so the time of day never matters.
 export async function bookableCommute({
   autoAccept = false,
   approved = true,
+  online = true,
   ...fields
-}: CommuteFields & { autoAccept?: boolean; approved?: boolean } = {}) {
+}: CommuteFields & { autoAccept?: boolean; approved?: boolean; online?: boolean } = {}) {
   const driver = withMoneyCleanup(await signUpDriverWithProfile());
   trackForCleanup("trips", { driverUserId: driver.userId });
   const vehicle = await postVehicle(driver.token, await newVehicle(driver.userId));
@@ -171,6 +172,7 @@ export async function bookableCommute({
     .update({
       verificationStatus: approved ? "approved" : "pending",
       autoAcceptBookings: autoAccept,
+      isOnline: online,
     });
 
   const commute = await addCommute(driver, fields);

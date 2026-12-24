@@ -31,7 +31,7 @@ registry.registerPath({
   tags: ["Rider - Trips"],
   summary: "Find commutes to ride on a date and the days after it (riders)",
   description:
-    "Runs of commutes whose start is within the trips.availabilityRadiusKm setting of the rider's location, on every date from the given date (today by default; it can't be in the past or beyond the window) up to trips.bookingWindowDays ahead: active, running that weekday, with an approved and active driver, not yet departed (for today), and with a seat left on that date. One item per commute and date (tripDate), earliest date first, then nearest start, then earliest departure. No fare per item: ask POST /fares/estimate with the pickup and drop-off.",
+    "Runs of commutes whose start is within the trips.availabilityRadiusKm setting of the rider's location, on every date from the given date (today by default; it can't be in the past or beyond the window) up to trips.bookingWindowDays ahead: active, running that weekday, with an approved and active driver who is online (taking bookings: an offline driver's commutes are left out for every date), not yet departed (for today), and with a seat left on that date. One item per commute and date (tripDate), earliest date first, then nearest start, then earliest departure. No fare per item: ask POST /fares/estimate with the pickup and drop-off.",
   security: [{ bearerAuth: [] }],
   request: { query: availableTripsQuerySchema },
   responses: {
@@ -52,7 +52,7 @@ registry.registerPath({
   tags: ["Rider - Trips"],
   summary: "Request a seat on a commute (riders)",
   description: [
-    "Checks, in order: the caller is a rider with a rider profile; the commute exists, is active and its driver approved; it isn't the caller's own; it runs on tripDate's weekday and tripDate is within the booking window; pickup and drop-off are each within trips.routeToleranceKm of the commute's start-to-end line, with pickup before drop-off in the direction of travel; the scheduled pickup (departure plus the share of the commute's driving time up to the pickup) is still ahead; the rider's available balance covers the total; and the rider has no other trip overlapping in time.",
+    "Checks, in order: the caller is a rider with a rider profile; the commute exists, is active and its driver approved and online (taking bookings); it isn't the caller's own; it runs on tripDate's weekday and tripDate is within the booking window; pickup and drop-off are each within trips.routeToleranceKm of the commute's start-to-end line, with pickup before drop-off in the direction of travel; the scheduled pickup (departure plus the share of the commute's driving time up to the pickup) is still ahead; the rider's available balance covers the total; and the rider has no other trip overlapping in time.",
     "",
     "The price is worked out from the driving route between pickup and drop-off (fare plus platform and booking fees; the driver earns the fare). If the driver accepts bookings automatically, the trip is accepted at once: a seat is taken and the total is held in the rider's wallet (not yet charged). Otherwise it is pending: no seat, no hold, and it expires after trips.requestExpiryMinutes (or at the pickup time, if sooner) unless the driver answers.",
     "",
@@ -70,7 +70,7 @@ registry.registerPath({
     403: errorResponse("The caller isn't a rider", "Only riders can request trips"),
     404: errorResponse("No commute has this id", `Commute not found: ${COMMUTE_ID}`),
     409: errorResponse(
-      "The commute is paused or its driver not approved; not enough available balance; an overlapping trip; already a trip on this commute that date; or no seat left",
+      'The commute is paused, or its driver not approved or offline ("This commute is not taking bookings"); not enough available balance; an overlapping trip; already a trip on this commute that date; or no seat left',
       "Insufficient wallet balance",
     ),
     429: rateLimitedResponse,
@@ -164,7 +164,7 @@ registry.registerPath({
     ),
     404: tripNotFound,
     409: errorResponse(
-      'Not pending (already accepted, declined, cancelled, expired, ...); the commute is paused or its driver is no longer approved, active or undeleted ("This commute is not taking bookings"); the commute is full on that date ("This commute is full"); or the rider\'s available balance no longer covers the total ("The rider\'s wallet no longer covers this trip")',
+      'Not pending (already accepted, declined, cancelled, expired, ...); the commute is paused or its driver is no longer approved, online, active or undeleted ("This commute is not taking bookings"); the commute is full on that date ("This commute is full"); or the rider\'s available balance no longer covers the total ("The rider\'s wallet no longer covers this trip")',
       "Can't accept a trip that is expired",
     ),
     429: rateLimitedResponse,

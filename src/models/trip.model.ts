@@ -320,17 +320,19 @@ function phoneOf(row: PhoneColumns) {
 
 // Locks the commute row for the rest of the transaction: the first lock wherever a seat is given (see the
 // lock order in walletModel), so two accepts on one commute run one after the other. The driver is re-checked
-// too: one whose approval was revoked, or who was suspended or deleted, still holds a working token for a while.
+// too: one whose approval was revoked, or who was suspended or deleted, still holds a working token for a while,
+// and one who has gone offline (isOnline: false) isn't taking bookings.
 async function lockBookableCommute(trx: Knex.Transaction, commuteId: string) {
   const commute = await trx("driverCommutes as c")
     .join("carOwnerProfiles as p", "p.userId", "c.userId")
     .join("users as u", "u.id", "c.userId")
     .where("c.id", commuteId)
     .forUpdate("c")
-    .first("c.isActive", "p.verificationStatus", "u.status", "u.deletedAt");
+    .first("c.isActive", "p.verificationStatus", "p.isOnline", "u.status", "u.deletedAt");
   const bookable =
     commute?.isActive &&
     commute.verificationStatus === "approved" &&
+    commute.isOnline &&
     commute.status === "active" &&
     commute.deletedAt === null;
   if (!bookable) throw AppError.conflict(COMMUTE_UNAVAILABLE);
@@ -372,6 +374,19 @@ class TripModel extends BaseModel<Trip> {
       .update({ status: "expired", expiresAt: null, updatedAt: new Date() });
   }
 
+  // A driver's pending requests (none hold money), oldest first: declined when the driver goes offline.
+  async pendingIdsForDriver(driverUserId: string): Promise<string[]> {
+    await this.expireStale({ driverUserId });
+    const rows: { id: string }[] = await this.table
+      .where({ driverUserId, status: "pending" })
+      .orderBy([
+        { column: "createdAt", order: "asc" },
+        { column: "id", order: "asc" },
+      ])
+      .select("id");
+    return rows.map((row) => row.id);
+  }
+
   // Settles, lazily (there is no cron), what nobody finished: stale pending requests expire, and
   // trips.staleAfterHours after the scheduled drop-off an accepted trip never scanned becomes a no-show (by the
   // system, hold released) and a boarded one is completed (the driver is paid). Each trip goes through the same
@@ -408,7 +423,12 @@ class TripModel extends BaseModel<Trip> {
       const commutes = db("driverCommutes as c")
         .join("carOwnerProfiles as p", "p.userId", "c.userId")
         .join("users as u", "u.id", "c.userId")
-        .where({ "c.isActive": true, "p.verificationStatus": "approved", "u.status": "active" })
+        .where({
+          "c.isActive": true,
+          "p.verificationStatus": "approved",
+          "p.isOnline": true,
+          "u.status": "active",
+        })
         .whereNull("u.deletedAt")
         .whereNot("c.userId", search.excludeUserId)
         .crossJoin(
