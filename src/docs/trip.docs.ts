@@ -29,9 +29,9 @@ registry.registerPath({
   method: "get",
   path: "/trips/available",
   tags: ["Trips"],
-  summary: "Find commutes to ride on a date (riders)",
+  summary: "Find commutes to ride on a date and the days after it (riders)",
   description:
-    "Commutes whose start is within the trips.availabilityRadiusKm setting of the rider's location, on a date from today up to trips.bookingWindowDays ahead: active, running that weekday, with an approved and active driver, not yet departed (for today), and with a seat left. Nearest start first, then earliest departure. No fare per item: ask POST /fares/estimate with the pickup and drop-off.",
+    "Runs of commutes whose start is within the trips.availabilityRadiusKm setting of the rider's location, on every date from the given date (today by default; it can't be in the past or beyond the window) up to trips.bookingWindowDays ahead: active, running that weekday, with an approved and active driver, not yet departed (for today), and with a seat left on that date. One item per commute and date (tripDate), earliest date first, then nearest start, then earliest departure. No fare per item: ask POST /fares/estimate with the pickup and drop-off.",
   security: [{ bearerAuth: [] }],
   request: { query: availableTripsQuerySchema },
   responses: {

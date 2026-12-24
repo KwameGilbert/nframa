@@ -517,7 +517,8 @@ describe("Deleted accounts", () => {
     expectStatus(otp, 400);
     expect(otp.body.error).toBe("role is required to sign up");
     expectStatus(refresh, 401);
-    expectStatus(me, 403);
-    expect(me.body.error).toBe("Account is not active");
+    // Deleting removes the row, so the token now points at nobody.
+    expectStatus(me, 401);
+    expect(me.body.error).toBe("User no longer exists");
   });
 });

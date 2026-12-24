@@ -10,7 +10,7 @@ declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace -- required by Express's ambient augmentation pattern
   namespace Express {
     interface Request {
-      // The JSON body exactly as received, for checking webhook signatures (see verifyPaystackSignature).
+      // The JSON body exactly as received, for checking webhook signatures (see PaymentProvider.readWebhook).
       rawBody?: Buffer;
     }
   }

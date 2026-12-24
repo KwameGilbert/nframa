@@ -59,8 +59,13 @@ function browse(token: string, query: Record<string, unknown>) {
   return api.get("/trips/available").set(auth(token)).query(query);
 }
 
-const commuteIds = (res: Response) =>
-  res.body.data.items.map((item: { commuteId: string }) => item.commuteId);
+type AvailableItem = { commuteId: string; tripDate: string };
+
+// With a date, only that date's runs (a search lists every date from it to the end of the booking window).
+const commuteIds = (res: Response, date?: string) =>
+  res.body.data.items
+    .filter((item: AvailableItem) => !date || item.tripDate === date)
+    .map((item: AvailableItem) => item.commuteId);
 
 // A rider who also has a driver profile and an approved commute of their own.
 async function giveRiderACommute(rider: { userId: string; token: string }, start?: Point) {
@@ -87,6 +92,8 @@ async function pause(driver: { token: string }, commute: TestCommute) {
 describe("GET /trips/available", () => {
   it("finds commutes starting within the radius, nearest first, a page at a time", async () => {
     const radiusKm = await settingModel.getValue("trips.availabilityRadiusKm");
+    // The window's last day, so each commute has a single run in the results.
+    const lastDay = addDays(today(), await settingModel.getValue("trips.bookingWindowDays"));
     const rider = await bookingRider(0);
     const spot = remoteSpot();
     const {
@@ -98,12 +105,12 @@ describe("GET /trips/available", () => {
     const middle = await addCommute(driver, routeFrom(northOf(spot, radiusKm * 0.2)));
     await addCommute(driver, routeFrom(northOf(spot, radiusKm * 1.6)));
 
-    const first = await browse(rider.token, { ...spot, date: tomorrow(), limit: 2 });
+    const first = await browse(rider.token, { ...spot, date: lastDay, limit: 2 });
     expectStatus(first, 200);
     expect(commuteIds(first)).toEqual([near.id, middle.id]);
     expect(first.body.data.pagination).toEqual({ page: 1, limit: 2, totalItems: 3, totalPages: 2 });
 
-    const second = await browse(rider.token, { ...spot, date: tomorrow(), limit: 2, page: 2 });
+    const second = await browse(rider.token, { ...spot, date: lastDay, limit: 2, page: 2 });
     expect(commuteIds(second)).toEqual([far.id]);
 
     const [item] = first.body.data.items;
@@ -112,7 +119,8 @@ describe("GET /trips/available", () => {
       startAddress: near.startAddress,
       startLat: near.startLat,
       endLat: near.endLat,
-      departureAt: `${tomorrow()}T07:30:00.000Z`,
+      tripDate: lastDay,
+      departureAt: `${lastDay}T07:30:00.000Z`,
       seatsLeft: 3,
       distanceMeters: near.distanceMeters,
       durationSeconds: near.durationSeconds,
@@ -144,14 +152,42 @@ describe("GET /trips/available", () => {
 
     const res = await browse(rider.token, { ...spot, date: tomorrow() });
     expectStatus(res, 200);
-    expect(commuteIds(res).sort()).toEqual([open.id, leftAtMidnight.id].sort());
+    expect(commuteIds(res, tomorrow()).sort()).toEqual([open.id, leftAtMidnight.id].sort());
     for (const hidden of [otherDays, paused, full, unapproved, own]) {
+      expect(commuteIds(res, tomorrow())).not.toContain(hidden.id);
+    }
+    // The day after, the commute running only then shows up, and the one full tomorrow has seats again.
+    const dayAfter = addDays(tomorrow(), 1);
+    expect(commuteIds(res, dayAfter)).toEqual(expect.arrayContaining([otherDays.id, full.id]));
+    for (const hidden of [paused, unapproved, own]) {
       expect(commuteIds(res)).not.toContain(hidden.id);
     }
 
-    // Today, the commute that left at midnight is gone.
+    // Today, the commute that left at midnight is gone (but still there from tomorrow).
     const todays = await browse(rider.token, { ...spot, date: today() });
-    expect(commuteIds(todays)).not.toContain(leftAtMidnight.id);
+    expect(commuteIds(todays, today())).not.toContain(leftAtMidnight.id);
+    expect(commuteIds(todays, tomorrow())).toContain(leftAtMidnight.id);
+  });
+
+  it("lists every run from the date given to the end of the booking window, earliest date first", async () => {
+    const windowDays = await settingModel.getValue("trips.bookingWindowDays");
+    const spot = remoteSpot();
+    const rider = await bookingRider(0);
+    const { commute } = await bookableCommute(routeFrom(northOf(spot, 0.5)));
+    const from = addDays(today(), windowDays - 2);
+
+    const res = await browse(rider.token, { ...spot, date: from });
+
+    expectStatus(res, 200);
+    const runs = res.body.data.items.filter((item: AvailableItem) => item.commuteId === commute.id);
+    const dates = [from, addDays(from, 1), addDays(from, 2)];
+    expect(runs.map((item: AvailableItem) => item.tripDate)).toEqual(dates);
+    expect(runs.map((item: { departureAt: string }) => item.departureAt)).toEqual(
+      dates.map((date) => `${date}T07:30:00.000Z`),
+    );
+    expect(res.body.data.items.map((item: AvailableItem) => item.tripDate)).toEqual(
+      [...res.body.data.items.map((item: AvailableItem) => item.tripDate)].sort(),
+    );
   });
 
   it("only takes dates inside the booking window, and only from riders", async () => {

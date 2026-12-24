@@ -114,8 +114,8 @@ export const supportMessageModel = {
     return { items, hasMoreBefore: Boolean(before), hasMoreAfter: Boolean(after) };
   },
 
-  // Row-locked so two deletes (or a delete and a moderation removal) can't both go through. Keeps the body and
-  // files: staff still see them as evidence.
+  // Row-locked so two deletes (or a delete and a moderation removal) can't both go through. Now a hard delete
+  // (the name is kept from the soft delete): the row goes, and the caller removes its files.
   async softDelete(
     ticketId: string,
     messageId: string,
@@ -141,15 +141,32 @@ export const supportMessageModel = {
         if (!fresh) return { ok: false, reason: "window" };
       }
 
+      // Soft delete, disabled for now in favour of a hard delete:
+      // const [deleted] = await trx("supportTicketMessages")
+      //   .where({ id: messageId })
+      //   .update({
+      //     deletedAt: trx.fn.now(),
+      //     deletedByUserId: actor.userId,
+      //     deletedBySide: actor.side,
+      //   })
+      //   .returning([...MESSAGE_VIEW_COLUMNS]);
+      // return { ok: true, message: deleted };
+
+      // Hard delete. Replies to it keep their place (replyToMessageId is SET NULL). The returned row is marked
+      // deleted, so responses keep the same shape as before.
       const [deleted] = await trx("supportTicketMessages")
         .where({ id: messageId })
-        .update({
-          deletedAt: trx.fn.now(),
+        .del()
+        .returning([...MESSAGE_VIEW_COLUMNS]);
+      return {
+        ok: true,
+        message: {
+          ...deleted,
+          deletedAt: new Date(),
           deletedByUserId: actor.userId,
           deletedBySide: actor.side,
-        })
-        .returning([...MESSAGE_VIEW_COLUMNS]);
-      return { ok: true, message: deleted };
+        },
+      };
     });
   },
   // Inside the caller's transaction, which holds the ticket's row lock, so seq follows commit order.

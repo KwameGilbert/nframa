@@ -21,13 +21,13 @@ export type TransactionStatus = (typeof TRANSACTION_STATUSES)[number];
 
 export const transactionTypeSchema = z.enum(TRANSACTION_TYPES).meta({
   description:
-    "topup: money added through Paystack; tripCharge / waitCharge: a trip's fare and wait time; driverEarning: a driver's share of a trip; refund: money returned; tip: a rider's tip to a driver (a debit on the rider's wallet and a credit on the driver's); platformFee: the platform's cut of a trip (platform account only); payout: money paid out to a driver's payout method; adjustmentCredit / adjustmentDebit: a correction made by an admin",
+    "topup: money added through a payment gateway; tripCharge / waitCharge: a trip's fare and wait time; driverEarning: a driver's share of a trip; refund: money returned; tip: a rider's tip to a driver (a debit on the rider's wallet and a credit on the driver's); platformFee: the platform's cut of a trip (platform account only); payout: money paid out to a driver's payout method; adjustmentCredit / adjustmentDebit: a correction made by an admin",
   example: "topup",
 });
 
 export const transactionStatusSchema = z.enum(TRANSACTION_STATUSES).meta({
   description:
-    "pending: not settled yet (a top-up waiting for Paystack, a driver's earning or tip on hold, or a payout waiting to be paid); success: the wallet balance changed; failed: the payment didn't go through, nothing changed",
+    "pending: not settled yet (a top-up waiting for the payment gateway, a driver's earning or tip on hold, or a payout waiting to be paid); success: the wallet balance changed; failed: the payment didn't go through, nothing changed",
   example: "success",
 });
 
@@ -73,6 +73,10 @@ export const listTransactionsQuerySchema = z.object({
 
 export type ListTransactionsQuery = z.infer<typeof listTransactionsQuerySchema>;
 
+export const webhookParamsSchema = z.object({
+  provider: z.string().meta({ description: "The payment gateway calling", example: "paystack" }),
+});
+
 // Only what the webhook reads; Paystack sends much more, which is let through untouched.
 export const paystackEventSchema = z.looseObject({
   event: z.string().meta({ example: "charge.success" }),
@@ -80,8 +84,6 @@ export const paystackEventSchema = z.looseObject({
     reference: z.string().optional().meta({ example: "NF-3f9a1c0b7d2e4a6f8b1c" }),
   }),
 });
-
-export type PaystackEvent = z.infer<typeof paystackEventSchema>;
 
 export const walletResponseSchema = z.object({
   balance: moneySchema.meta({ description: "Money in the wallet, in GHS", example: 120.5 }),
@@ -120,7 +122,10 @@ export const transactionResponseSchema = z.object({
   amount: moneySchema,
   currency: z.string().meta({ example: "GHS" }),
   status: transactionStatusSchema,
-  provider: z.string().nullable().meta({ example: "paystack" }),
+  provider: z.string().nullable().meta({
+    description: "The payment gateway a top-up was started on",
+    example: "paystack",
+  }),
   providerReference: z.string().nullable().meta({
     description: "The payment provider's reference (a top-up's reference)",
     example: "NF-3f9a1c0b7d2e4a6f8b1c",
@@ -156,11 +161,12 @@ export const transactionListResponseSchema = z.object({
 export const topUpResponseSchema = z.object({
   reference: z.string().meta({ example: "NF-3f9a1c0b7d2e4a6f8b1c" }),
   authorizationUrl: z.url().meta({
-    description: "Paystack checkout page to open for the rider",
+    description: "The payment gateway's checkout page to open for the rider",
     example: "https://checkout.paystack.com/0peioxfhpn",
   }),
-  accessCode: z.string().meta({
-    description: "For Paystack's mobile SDKs instead of the URL",
+  accessCode: z.string().nullable().meta({
+    description:
+      "For the gateway's mobile SDK instead of the URL (Paystack); null when the gateway has none",
     example: "0peioxfhpn",
   }),
   amount: moneySchema,

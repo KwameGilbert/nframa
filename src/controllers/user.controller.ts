@@ -63,7 +63,7 @@ async function assertCanDeleteAdmin(req: Request, target: User) {
 
 // Shared by DELETE /users/:id and DELETE /admin/:userId, so admin accounts get the same guards either way.
 // Permission to delete the target is checked by the caller first.
-export async function softDeleteAccount(req: Request, target: User) {
+export async function deleteAccount(req: Request, target: User) {
   if (target.deletedAt) {
     throw AppError.conflict("User is already deleted");
   }
@@ -71,13 +71,18 @@ export async function softDeleteAccount(req: Request, target: User) {
     await assertCanDeleteAdmin(req, target);
   }
 
-  await userModel.softDelete(target.id);
-  // Existing access tokens die within 15 minutes; this makes sure none of them can be refreshed.
-  await db.transaction(async (trx) => {
-    await authSessionModel.revokeAllForUser(target.id, trx);
-    await pushDeviceModel.removeAllForUser(target.id, trx);
-  });
-  void sendAccountDeletedEmail(target.id);
+  // Soft delete, disabled for now in favour of a hard delete:
+  // await userModel.softDelete(target.id);
+  // // Existing access tokens die within 15 minutes; this makes sure none of them can be refreshed.
+  // await db.transaction(async (trx) => {
+  //   await authSessionModel.revokeAllForUser(target.id, trx);
+  //   await pushDeviceModel.removeAllForUser(target.id, trx);
+  // });
+  // void sendAccountDeletedEmail(target.id);
+
+  // Sessions and push devices go with the row; existing access tokens die within 15 minutes.
+  await userModel.remove(target.id);
+  void sendAccountDeletedEmail(target);
 }
 
 // Riders and drivers only — see findAllRidersAndDrivers. Admin accounts are listed via GET /admin instead,
@@ -320,7 +325,7 @@ export async function deleteUser(req: Request, res: Response) {
 
   const target = await findUserOrThrow(id);
   await assertSelfOrPermission(req, target.id, moduleFor(target), "delete");
-  await softDeleteAccount(req, target);
+  await deleteAccount(req, target);
 
   sendSuccess(res, "User deleted successfully");
 

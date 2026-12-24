@@ -109,15 +109,15 @@ registry.registerPath({
   method: "delete",
   path: "/admin/{userId}",
   tags: ["Admin Users"],
-  summary: "Delete an admin user, soft delete (needs admin: delete)",
+  summary: "Delete an admin user (needs admin: delete)",
   description:
-    "Soft-deletes the admin's user account (deletedAt is set) and revokes all of their refresh sessions; their admin permissions stop on their next request. The admin record is kept for history, and their email stays reserved. They are sent an account-deleted email if they have an address, and the deletion is recorded in the audit trail (admin.delete). The response is the admin as it is after the deletion, with user.deletedAt set. Their role no longer counts them in assignedAdminsCount, but the role still can't be deleted until they're moved off it.\n\nNeeds admin: delete. You can't delete your own admin account, and only an admin with a system role (superadmin) can delete another system-role admin. Deleting an account that is already deleted is a 409.",
+    "Permanently deletes the admin's user account and admin record, with their refresh sessions and push devices; their admin permissions stop on their next request and any access token they hold stops working within 15 minutes. They are sent an account-deleted email if they have an address, and the deletion is recorded in the audit trail (admin.delete). An account with trips, ledger transactions or payouts on record can't be deleted (409).\n\nNeeds admin: delete. You can't delete your own admin account, and only an admin with a system role (superadmin) can delete another system-role admin. An account soft-deleted before hard deletes were switched on is a 409.",
   security: [{ bearerAuth: [] }],
   request: {
     params: adminUserParamsSchema,
   },
   responses: {
-    200: successResponse("Admin user deleted successfully", adminUserWithRelationsResponseSchema),
+    200: successResponse("Admin user deleted successfully"),
     400: errorResponse("Validation error"),
     401: errorResponse("Missing or invalid access token"),
     403: errorResponse(
@@ -128,6 +128,9 @@ registry.registerPath({
       "Admin user not found",
       "Admin user not found for user: 3f2b8c1e-6d4a-4e9b-9a57-1c0d8e2f7b34",
     ),
-    409: errorResponse("The account is already deleted", "User is already deleted"),
+    409: errorResponse(
+      "The account is already (soft-)deleted, or has trips, transactions or payouts on record",
+      "This account has trips, transactions or payouts on record, so it can't be deleted",
+    ),
   },
 });

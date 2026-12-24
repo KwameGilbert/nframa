@@ -113,6 +113,29 @@ class UserModel extends BaseModel<User> {
     return this.updateById(id, { deletedAt: now, updatedAt: now });
   }
 
+  // Hard delete: the row is removed for good. Most child rows (wallet, sessions' devices, documents, commutes,
+  // reviews, tickets...) cascade; the tables whose FK has no ON DELETE are cleared here first. Trips, ledger
+  // transactions and payouts RESTRICT, so an account with any of those can't be removed (409).
+  async remove(id: string): Promise<void> {
+    try {
+      await db.transaction(async (trx) => {
+        await trx("authSessions").where({ userId: id }).del();
+        await trx("vehicles").where({ carOwnerUserId: id }).del();
+        await trx("carOwnerProfiles").where({ userId: id }).del();
+        await trx("riderProfiles").where({ userId: id }).del();
+        await trx("adminUsers").where({ userId: id }).del();
+        await trx(this.tableName).where({ id }).del();
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code === "23503") {
+        throw AppError.conflict(
+          "This account has trips, transactions or payouts on record, so it can't be deleted",
+        );
+      }
+      throw err;
+    }
+  }
+
   // A deleted rider or driver signing up again by phone: the same row (the number is unique) comes back as a
   // fresh account with the role they chose now. status is never touched — only an active row matches, so a
   // suspension can't be shed by deleting and re-registering. Every old session is revoked in the same

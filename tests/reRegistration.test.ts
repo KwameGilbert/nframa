@@ -15,6 +15,8 @@ import { postVehicle } from "./helpers/vehicles.js";
 import { flushActivityLogs } from "../src/services/activityLog.service.js";
 import { hashPassword } from "../src/utils/password.js";
 import { userModel } from "../src/models/user.model.js";
+import { authSessionModel } from "../src/models/authSession.model.js";
+import { pushDeviceModel } from "../src/models/pushDevice.model.js";
 import { walletModel } from "../src/models/wallet.model.js";
 import db from "../src/database/knex.js";
 
@@ -34,10 +36,20 @@ function phoneOf(account: Phone): Phone {
   return { phoneCountryCode: account.phoneCountryCode, phoneNumber: account.phoneNumber };
 }
 
-// A signed-up rider (with a name) that the super admin then deletes.
+// DELETE /users/:id now hard-deletes, but accounts soft-deleted before that still exist and reactivate() still
+// serves them, so these tests soft-delete the way the endpoint used to.
+async function softDelete(userId: string) {
+  await userModel.softDelete(userId);
+  await db.transaction(async (trx) => {
+    await authSessionModel.revokeAllForUser(userId, trx);
+    await pushDeviceModel.removeAllForUser(userId, trx);
+  });
+}
+
+// A signed-up rider (with a name) that was soft-deleted.
 async function deletedRider() {
   const rider = await signUpByPhone("rider");
-  expectStatus(await api.delete(`/users/${rider.userId}`).set(auth(superAdmin.token)), 200);
+  await softDelete(rider.userId);
   return rider;
 }
 
@@ -88,7 +100,7 @@ describe("Re-registering a deleted account by phone", () => {
         }),
       200,
     );
-    expectStatus(await api.delete(`/users/${rider.userId}`).set(auth(superAdmin.token)), 200);
+    await softDelete(rider.userId);
     // A session the delete somehow missed: reactivating must not bring it back to life.
     await db("authSessions").where({ userId: rider.userId }).update({ revokedAt: null });
 
@@ -169,7 +181,7 @@ describe("Re-registering a deleted account by phone", () => {
       direction: "credit",
       amount: 75.5,
     });
-    expectStatus(await api.delete(`/users/${driver.userId}`).set(auth(superAdmin.token)), 200);
+    await softDelete(driver.userId);
 
     const code = await requestCode(phone, "driver");
     const res = await verify(phone, code, "driver");
@@ -268,10 +280,7 @@ describe("Re-registering a deleted account by phone", () => {
       });
     expectStatus(created, 201);
     trackForCleanup("users", { id: created.body.data.id });
-    expectStatus(
-      await api.delete(`/users/${created.body.data.id}`).set(auth(superAdmin.token)),
-      200,
-    );
+    await softDelete(created.body.data.id);
 
     const res = await api.post("/auth/login/otp").send({ ...phone, role: "rider" });
 
@@ -285,7 +294,7 @@ describe("Re-registering a deleted account by phone", () => {
   it("still refuses a deleted account's password, email code and old refresh token", async () => {
     const rider = await signUpByPhone("rider");
     const { email, password } = await withEmailAndPassword(rider.userId);
-    expectStatus(await api.delete(`/users/${rider.userId}`).set(auth(superAdmin.token)), 200);
+    await softDelete(rider.userId);
 
     const login = await api.post("/auth/login").send({ email, password });
     const emailCode = await api.post("/auth/login/otp").send({ email });

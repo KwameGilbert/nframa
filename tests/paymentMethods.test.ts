@@ -351,7 +351,7 @@ describe("PATCH /payment-methods/:id", () => {
 });
 
 describe("DELETE /payment-methods/:id", () => {
-  it("removes it from my list but keeps the record", async () => {
+  it("removes it from my list and deletes the record", async () => {
     const method = await save(rider, card());
 
     const res = await api.delete(`/payment-methods/${method.id}`).set(auth(rider.token));
@@ -361,8 +361,7 @@ describe("DELETE /payment-methods/:id", () => {
     expectStatus(res, 200);
     expectStatus(get, 404);
     expect(list.body.data.items.map((m: { id: string }) => m.id)).not.toContain(method.id);
-    const row = await db("paymentMethods").where({ id: method.id }).first();
-    expect(row).toMatchObject({ isActive: false, isPrimary: false });
+    expect(await db("paymentMethods").where({ id: method.id }).first()).toBeUndefined();
   });
 
   it("answers 404 for someone else's, and for one already removed", async () => {
