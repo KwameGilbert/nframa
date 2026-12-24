@@ -4,7 +4,7 @@ import { verificationDocumentHistoryModel } from "../models/verificationDocument
 import { documentTypeModel } from "../models/documentType.model.js";
 import { driverProfileModel } from "../models/driverProfile.model.js";
 import { uploadFile, deleteFile } from "../services/storage.service.js";
-import { assertSelfOrPermission } from "../middlewares/authorize.js";
+import { assertPermission, assertSelfOrPermission } from "../middlewares/authorize.js";
 import { logActivity } from "../services/activityLog.service.js";
 import { sendDriverVerificationEmail } from "../services/email.service.js";
 import { notifyDriverVerification } from "../services/notificationEvents.service.js";
@@ -12,18 +12,112 @@ import { emitToUser } from "../services/socket.service.js";
 import { AppError } from "../utils/AppError.js";
 import { sendSuccess, sendCreated } from "../utils/response.js";
 import type {
+  CreateDocumentTypeInput,
+  DocumentType,
   UpdateDocumentStatusInput,
+  UpdateDocumentTypeInput,
   UpdateDriverVerificationStatusInput,
 } from "../schemas/verification.schema.js";
 
 const DOCUMENT_ACTIVITY = { module: "verification", targetType: "verificationDocument" } as const;
+const DOCUMENT_TYPE_ACTIVITY = { module: "verification", targetType: "documentType" } as const;
 const DRIVER_ACTIVITY = { module: "verification", targetType: "driver" } as const;
 
-// Reference data (id, code, name, description, hasExpiry) for building an upload UI — no auth-specific
-// filtering, so every signed-in user sees the same list.
-export async function listDocumentTypes(_req: Request, res: Response) {
-  const types = await documentTypeModel.getAllTypes();
+// Reference data for building an upload UI: every signed-in user sees the same list of types in use.
+// includeRemoved (admins with verification: read) adds the removed ones, so older documents can be named.
+export async function listDocumentTypes(req: Request, res: Response) {
+  const { includeRemoved = false } = req.validated.query as { includeRemoved?: boolean };
+  if (includeRemoved) {
+    await assertPermission(req, "verification", "read");
+  }
+  const types = await documentTypeModel.getAllTypes({ includeRemoved });
   sendSuccess(res, "Document types retrieved successfully", types);
+}
+
+// "Ghana Card (front)" → "GHANA_CARD_FRONT"
+function codeFromName(name: string): string {
+  const code = name
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 50);
+  if (!code) {
+    throw AppError.badRequest("Can't make a code from this name: send a code");
+  }
+  return code;
+}
+
+async function findCurrentTypeOrFail(id: number): Promise<DocumentType> {
+  const type = await documentTypeModel.findCurrentById(id);
+  if (!type) {
+    throw AppError.notFound(`Document type not found: ${id}`);
+  }
+  return type;
+}
+
+export async function createDocumentType(req: Request, res: Response) {
+  const input = req.validated.body as CreateDocumentTypeInput;
+  const type = await documentTypeModel.createType({
+    ...input,
+    code: input.code ?? codeFromName(input.name),
+  });
+
+  sendCreated(res, "Document type created successfully", type);
+
+  logActivity(req, {
+    ...DOCUMENT_TYPE_ACTIVITY,
+    action: "verification.documentType.create",
+    description: `Added the document type ${type.name}`,
+    targetId: String(type.id),
+    after: type,
+  });
+}
+
+// Changing isRequired or hasExpiry applies from now on: approvals already given stand, and documents already
+// uploaded keep the expiry date they were given.
+export async function updateDocumentType(req: Request, res: Response) {
+  const { documentTypeId } = req.validated.params as { documentTypeId: number };
+  const before = await findCurrentTypeOrFail(documentTypeId);
+  const type = await documentTypeModel.updateType(
+    documentTypeId,
+    req.validated.body as UpdateDocumentTypeInput,
+  );
+  if (!type) {
+    throw AppError.notFound(`Document type not found: ${documentTypeId}`);
+  }
+
+  sendSuccess(res, "Document type updated successfully", type);
+
+  logActivity(req, {
+    ...DOCUMENT_TYPE_ACTIVITY,
+    action: "verification.documentType.update",
+    description: `Updated the document type ${type.name}`,
+    targetId: String(type.id),
+    before,
+    after: type,
+  });
+}
+
+// A soft delete: documents already filed under the type keep it, but drivers can no longer upload it and it
+// no longer counts towards anyone's approval.
+export async function deleteDocumentType(req: Request, res: Response) {
+  const { documentTypeId } = req.validated.params as { documentTypeId: number };
+  const before = await findCurrentTypeOrFail(documentTypeId);
+  const type = await documentTypeModel.removeType(documentTypeId);
+  if (!type) {
+    throw AppError.notFound(`Document type not found: ${documentTypeId}`);
+  }
+
+  sendSuccess(res, "Document type removed successfully", type);
+
+  logActivity(req, {
+    ...DOCUMENT_TYPE_ACTIVITY,
+    action: "verification.documentType.delete",
+    description: `Removed the document type ${type.name}`,
+    targetId: String(type.id),
+    before,
+    after: type,
+  });
 }
 
 export async function uploadVerificationDocument(req: Request, res: Response) {
@@ -39,8 +133,8 @@ export async function uploadVerificationDocument(req: Request, res: Response) {
   const userId = req.auth.id as string;
   const { documentTypeId: typeId } = req.validated.params as { documentTypeId: number };
 
-  // Verify document type exists
-  const docType = await documentTypeModel.findById(typeId.toString());
+  // The type must exist and not have been removed by an admin
+  const docType = await documentTypeModel.findCurrentById(typeId);
   if (!docType) {
     throw AppError.badRequest(`Document type not found: ${typeId}`);
   }
@@ -300,7 +394,7 @@ export async function updateDriverVerificationStatus(req: Request, res: Response
 // document they've submitted is verified and in date.
 async function assertReadyForApproval(userId: string) {
   const [documents, requiredTypes] = await Promise.all([
-    verificationDocumentModel.getDocumentsByUserId(userId),
+    verificationDocumentModel.getCurrentDocumentsByUserId(userId),
     documentTypeModel.getRequiredTypes(),
   ]);
 
@@ -335,7 +429,7 @@ async function assertReadyForApproval(userId: string) {
 // Helper: Recalculate driver verification status based on document statuses
 async function recalculateDriverVerificationStatus(req: Request, userId: string): Promise<void> {
   const [documents, driverProfile] = await Promise.all([
-    verificationDocumentModel.getDocumentsByUserId(userId),
+    verificationDocumentModel.getCurrentDocumentsByUserId(userId),
     driverProfileModel.findById(userId),
   ]);
   if (!driverProfile) {

@@ -496,6 +496,8 @@ Content-Type: application/json
 
 Any signed-in user can list this — it's reference data for building the upload UI.
 
+Admins add, edit and remove document types from the console, so always build the upload screen from this list: never hardcode ids, names or how many there are. Mark a type as required from `isRequired`, and refetch the list when the screen opens. A removed type disappears from the list and uploading it returns 400; a document the driver already uploaded under it still shows in `GET /driver/verification`.
+
 ```http
 GET /document-types
 Authorization: Bearer <accessToken>
@@ -515,6 +517,7 @@ Authorization: Bearer <accessToken>
       "description": "Valid government-issued ID",
       "hasExpiry": false,
       "isRequired": true,
+      "deletedAt": null,
       "createdAt": "2026-01-01T00:00:00Z",
       "updatedAt": "2026-01-01T00:00:00Z"
     }

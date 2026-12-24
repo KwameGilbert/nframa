@@ -55,6 +55,18 @@ export class VerificationDocumentModel extends BaseModel<VerificationDocumentRow
       .orderBy("createdAt", "desc");
   }
 
+  // Only documents of types still in use: one filed under a type an admin removed no longer counts
+  // towards (or against) the driver's approval.
+  async getCurrentDocumentsByUserId(userId: string): Promise<VerificationDocumentRow[]> {
+    return this.table
+      .join("documentTypes", "verificationDocuments.documentTypeId", "documentTypes.id")
+      .where("verificationDocuments.userId", userId)
+      .whereNull("verificationDocuments.deletedAt")
+      .whereNull("documentTypes.deletedAt")
+      .select(PUBLIC_COLUMNS.map((column) => `verificationDocuments.${column}`))
+      .orderBy("verificationDocuments.createdAt", "desc");
+  }
+
   async getDocumentsByType(documentTypeId: number): Promise<VerificationDocumentRow[]> {
     return this.table
       .where({ documentTypeId })

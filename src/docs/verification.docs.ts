@@ -9,6 +9,10 @@ import {
   updateDocumentStatusSchema,
   verificationDocumentHistoryResponseSchema,
   updateDriverVerificationStatusSchema,
+  listDocumentTypesQuerySchema,
+  createDocumentTypeSchema,
+  updateDocumentTypeSchema,
+  documentTypeParamsSchema,
 } from "../schemas/verification.schema.js";
 import { driverProfileParamsSchema } from "../schemas/driverProfile.schema.js";
 import { driverWithRelationsResponseSchema } from "../schemas/driverProfile.schema.js";
@@ -19,11 +23,75 @@ registry.registerPath({
   tags: ["Driver Verification"],
   summary: "List document types",
   description:
-    "Reference data for building the upload UI: every document type a driver can be asked to submit, with whether it expires and whether it's required before the driver can be approved.",
+    "Reference data for building the upload UI: every document type a driver can currently be asked to submit, with whether it expires and whether it's required before the driver can be approved. Admins change this list (POST/PATCH/DELETE /document-types), so clients should read it rather than hardcode it. With includeRemoved=true (needs verification: read) the types admins removed are included too, with deletedAt set, so documents filed under them can still be named.",
   security: [{ bearerAuth: [] }],
+  request: { query: listDocumentTypesQuerySchema },
   responses: {
     200: successResponse("Document types retrieved successfully", z.array(documentTypeSchema)),
     401: errorResponse("Missing or invalid access token"),
+    403: errorResponse("includeRemoved=true without verification: read"),
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/document-types",
+  tags: ["Document Verification"],
+  summary: "Add a document type",
+  description:
+    "Admin adds a document drivers can be asked to submit. code is derived from name when left out (Ghana Card → GHANA_CARD) and can't be changed later. hasExpiry defaults to false (an uploaded document of an expiring type gets an expiry date a year after upload); isRequired defaults to true, meaning no driver can be approved from now on without a verified one. Drivers already approved stay approved. Needs verification: create.",
+  security: [{ bearerAuth: [] }],
+  request: {
+    body: { content: { "application/json": { schema: createDocumentTypeSchema } } },
+  },
+  responses: {
+    201: successResponse("Document type created successfully", documentTypeSchema),
+    400: errorResponse("Validation error"),
+    401: errorResponse("Missing or invalid access token"),
+    403: errorResponse("Missing permission: create on verification"),
+    409: errorResponse(
+      "A document type in use already has this code",
+      "A document type with code GHANA_CARD already exists",
+    ),
+  },
+});
+
+registry.registerPath({
+  method: "patch",
+  path: "/document-types/{documentTypeId}",
+  tags: ["Document Verification"],
+  summary: "Edit a document type",
+  description:
+    "Admin changes a document type's name, description, whether it expires (hasExpiry) or whether it's required (isRequired). code can't be changed. Changes apply from now on: documents already uploaded keep the expiry date they were given, and drivers already approved stay approved. Needs verification: update.",
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: documentTypeParamsSchema,
+    body: { content: { "application/json": { schema: updateDocumentTypeSchema } } },
+  },
+  responses: {
+    200: successResponse("Document type updated successfully", documentTypeSchema),
+    400: errorResponse("Validation error"),
+    401: errorResponse("Missing or invalid access token"),
+    403: errorResponse("Missing permission: update on verification"),
+    404: errorResponse("Document type not found, or removed", "Document type not found: 7"),
+  },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/document-types/{documentTypeId}",
+  tags: ["Document Verification"],
+  summary: "Remove a document type",
+  description:
+    "Admin removes a document type. It is soft-deleted, so documents drivers already uploaded under it keep their file and history (GET /document-types?includeRemoved=true still names it). From then on drivers can't upload it, it is no longer required, and documents filed under it no longer count towards or against a driver's approval. Its code can be reused by a new type. Returns the removed type, with deletedAt set. Needs verification: delete.",
+  security: [{ bearerAuth: [] }],
+  request: { params: documentTypeParamsSchema },
+  responses: {
+    200: successResponse("Document type removed successfully", documentTypeSchema),
+    400: errorResponse("Validation error"),
+    401: errorResponse("Missing or invalid access token"),
+    403: errorResponse("Missing permission: delete on verification"),
+    404: errorResponse("Document type not found, or already removed", "Document type not found: 7"),
   },
 });
 
