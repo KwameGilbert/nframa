@@ -52,11 +52,13 @@ registry.registerPath({
   tags: ["Rider - Trips"],
   summary: "Request a seat on a commute (riders)",
   description: [
-    "Checks, in order: the caller is a rider with a rider profile; the commute exists, is active and its driver approved and online (taking bookings); it isn't the caller's own; it runs on tripDate's weekday and tripDate is within the booking window; pickup and drop-off are each within trips.routeToleranceKm of the commute's start-to-end line, with pickup before drop-off in the direction of travel; the scheduled pickup (departure plus the share of the commute's driving time up to the pickup) is still ahead; the rider's available balance covers the total; and the rider has no other trip overlapping in time.",
+    "Checks, in order: the caller is a rider with a rider profile; the commute exists, is active and its driver approved and online (taking bookings); it isn't the caller's own; it runs on tripDate's weekday and tripDate is within the booking window; pickup and drop-off are each within trips.routeToleranceKm of the commute's start-to-end line, with pickup before drop-off in the direction of travel; the scheduled pickup (departure plus the share of the commute's driving time up to the pickup) is still ahead; the rider's available balance covers the total (only when paymentMethod is wallet); and the rider has no other trip overlapping in time.",
     "",
     "The price is worked out from the driving route between pickup and drop-off (fare plus platform and booking fees; the driver earns the fare). If the driver accepts bookings automatically, the trip is accepted at once: a seat is taken and the total is held in the rider's wallet (not yet charged). Otherwise it is pending: no seat, no hold, and it expires after trips.requestExpiryMinutes (or at the pickup time, if sooner) unless the driver answers.",
     "",
-    'The response message says which happened: "Trip booked successfully" (accepted automatically) or "Trip requested successfully" (pending).',
+    "With paymentMethod mobile_money, the trip instead starts awaiting_payment whatever the driver's setting: no seat, no hold, and the driver isn't told. Pay for it (or for several, such as a recurring ride's dates) with POST /trip-payments; once paid, the total is held and it becomes pending, or accepted at once when the driver accepts automatically. Unpaid, it expires after trips.paymentExpiryMinutes.",
+    "",
+    'The response message says which happened: "Trip booked successfully" (accepted automatically), "Trip requested successfully" (pending) or "Trip created, waiting for payment" (awaiting_payment).',
   ].join("\n"),
   security: [{ bearerAuth: [] }],
   request: { body: { content: { "application/json": { schema: createTripSchema } } } },
@@ -87,7 +89,7 @@ registry.registerPath({
   tags: ["Driver - Trips", "Rider - Trips"],
   summary: "List my trips (riders: their own; drivers: trips on their commutes)",
   description:
-    "upcoming: pending, accepted or boarded and not over yet (boarded, or the drop-off still ahead), soonest first. past: everything else, newest first. Pending requests past their expiry show as expired, and trips left unfinished trips.staleAfterHours after their scheduled drop-off are settled first (accepted: no_show by the system, hold released; boarded: completed, driver paid).",
+    "upcoming: awaiting_payment (riders only: a driver never sees an unpaid trip), pending, accepted or boarded and not over yet (boarded, or the drop-off still ahead), soonest first. past: everything else, newest first. Pending requests past their expiry show as expired, and trips left unfinished trips.staleAfterHours after their scheduled drop-off are settled first (accepted: no_show by the system, hold released; boarded: completed, driver paid).",
   security: [{ bearerAuth: [] }],
   request: { query: listTripsQuerySchema },
   responses: {
@@ -105,7 +107,7 @@ registry.registerPath({
   tags: ["Admin - Trips", "Driver - Trips", "Rider - Trips"],
   summary: "Get a trip (its rider, its driver, or an admin with trips: read)",
   description:
-    "The trip with its commute, driver, rider, vehicle, seats left on that date, the other riders with a confirmed seat (first name and photo only) and every confirmed rider's pickup and drop-off as stops in route order. Until the rider's own trip is accepted, the rider sees no other riders and only their own two stops. The boarding code is shown to the rider only. Once boarded, it carries waitMinutes and waitCharge, and driverEarnings includes the wait charge. Unfinished trips are settled first, as in GET /trips. Once the trip is accepted, the driver's phone is shown to the rider, the rider's phone to the driver, and the vehicle's plate to both.",
+    "The trip with its commute, driver, rider, vehicle, seats left on that date, the other riders with a confirmed seat (first name and photo only) and every confirmed rider's pickup and drop-off as stops in route order. Until the rider's own trip is accepted, the rider sees no other riders and only their own two stops. The boarding code is shown to the rider only. Once boarded, it carries waitMinutes (waiting is free for now: waitCharge is always 0). Unfinished trips are settled first, as in GET /trips. Once the trip is accepted, the driver's phone is shown to the rider, the rider's phone to the driver, and the vehicle's plate to both.",
   security: [{ bearerAuth: [] }],
   request: { params: idParamsSchema },
   responses: {
@@ -123,7 +125,7 @@ registry.registerPath({
   tags: ["Driver - Trips", "Rider - Trips"],
   summary: "Cancel a trip (its rider before boarding, or its driver once accepted)",
   description:
-    "The rider can cancel a pending or accepted trip; the driver an accepted one. Cancelling an accepted trip frees its seat and releases the held money back to the rider's available balance (nothing is charged).",
+    "The rider can cancel an awaiting_payment, pending or accepted trip; the driver an accepted one. Cancelling an accepted trip frees its seat. Any held money goes back to the rider's available wallet balance (nothing is charged), including what they paid by mobile money.",
   security: [{ bearerAuth: [] }],
   request: {
     params: idParamsSchema,
@@ -282,7 +284,7 @@ registry.registerPath({
   description: [
     "The driver scans the rider's boarding code and sends their own location. Checks, in order: the code belongs to a trip on the caller's commutes (any other code, including another driver's, is the same 404, so codes can't be probed); the trip is accepted; now is inside the boarding window (trips.boardingEarlyMinutes before the scheduled pickup to trips.boardingLateMinutes after it); the driver is within trips.boardingRadiusMeters of the pickup; and the rider's shared location (PUT /trips/{id}/location) is no older than trips.locationMaxAgeSeconds and within trips.boardingRadiusMeters of the driver.",
     "",
-    "Then, in one transaction: the hold becomes the trip's charge (a tripCharge of totalAmount), and if the driver marked arrival, the wait from max(arrival, scheduled pickup) to now past fares.waitGraceMinutes is charged at fares.waitPerMinuteRate as a separate waitCharge (no fees, all to the driver; capped at what the rider can still spend, so the wallet never goes below zero). driverEarnings becomes fare + waitCharge, paid on completion. Two simultaneous scans charge once. Returns the trip as the driver sees it (no boarding code).",
+    "Then, in one transaction: the hold becomes the trip's charge (a tripCharge of totalAmount), and if the driver marked arrival, waitMinutes records the wait from max(arrival, scheduled pickup) to now. Waiting is free for now, so waitCharge stays 0. driverEarnings is paid on completion. Two simultaneous scans charge once. Returns the trip as the driver sees it (no boarding code).",
   ].join("\n"),
   security: [{ bearerAuth: [] }],
   request: { body: { content: { "application/json": { schema: boardTripSchema } } } },
@@ -309,7 +311,7 @@ registry.registerPath({
   tags: ["Driver - Trips"],
   summary: "Complete a boarded trip (the trip's driver)",
   description:
-    "Credits the driver with driverEarnings (fare + waitCharge) as a pending driverEarning, once (a second or simultaneous complete is refused), records the platform fee plus booking fee on the platform account, and marks the trip completed. The earning sits in the driver's pendingBalance for finance.earningsHoldHours (default 24h) after completion, then is released into their balance. The rider isn't charged again. A boarded trip nobody completes is completed the same way trips.staleAfterHours after its scheduled drop-off, when it is next read.",
+    "Credits the driver with driverEarnings as a pending driverEarning, once (a second or simultaneous complete is refused), records the platform fee plus booking fee on the platform account, and marks the trip completed. The earning sits in the driver's pendingBalance for finance.earningsHoldHours (default 24h) after completion, then is released into their balance. The rider isn't charged again. A boarded trip nobody completes is completed the same way trips.staleAfterHours after its scheduled drop-off, when it is next read.",
   security: [{ bearerAuth: [] }],
   request: { params: idParamsSchema },
   responses: {
@@ -332,7 +334,7 @@ registry.registerPath({
   tags: ["Driver - Trips"],
   summary: "Report that the rider didn't show up (the trip's driver)",
   description:
-    'Only for an accepted trip, once the boarding window has closed (trips.boardingLateMinutes after the scheduled pickup). Releases the hold back to the rider: nobody is charged or paid. The trip becomes no_show with cancelledBy driver and cancellationReason "Rider did not show up". An accepted trip nobody scans or reports becomes no_show by the system (cancelledBy system) trips.staleAfterHours after its scheduled drop-off, when it is next read.',
+    'Only for an accepted trip whose driver marked arrival at the pickup (POST /trips/{id}/arrived), once the boarding window has closed (trips.boardingLateMinutes after the scheduled pickup). The rider gets no refund: the held total is charged, and the driver and the platform are paid as for a completed trip. The trip becomes no_show with cancelledBy driver and cancellationReason "Rider did not show up". An accepted trip nobody scans or reports becomes no_show by the system (cancelledBy system) trips.staleAfterHours after its scheduled drop-off, when it is next read: then the hold goes back to the rider and nobody is paid.',
   security: [{ bearerAuth: [] }],
   request: { params: idParamsSchema },
   responses: {
@@ -345,7 +347,7 @@ registry.registerPath({
     ),
     404: tripNotFound,
     409: errorResponse(
-      'The boarding window is still open ("You can report a no-show from ..."), or the trip isn\'t accepted ("Can\'t report a no-show for a trip that is boarded")',
+      'The boarding window is still open ("You can report a no-show from ..."), the driver never marked arrival ("You can only report a no-show after marking your arrival"), or the trip isn\'t accepted ("Can\'t report a no-show for a trip that is boarded")',
       "You can report a no-show from 2026-10-01T08:37:00.000Z",
     ),
     429: rateLimitedResponse,

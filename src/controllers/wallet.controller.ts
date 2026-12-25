@@ -1,11 +1,15 @@
 import { randomBytes } from "node:crypto";
 import type { Request, Response } from "express";
-import { transactionModel, type Transaction } from "../models/transaction.model.js";
+import { tripModel } from "../models/trip.model.js";
+import { paidTripIds, transactionModel, type Transaction } from "../models/transaction.model.js";
 import { walletModel } from "../models/wallet.model.js";
 import { settingModel } from "../models/setting.model.js";
 import { userModel } from "../models/user.model.js";
 import { activePaymentProvider, findPaymentProvider } from "../services/payment.service.js";
-import { confirmTopUp, type TopUpOutcome } from "../services/wallet.service.js";
+import { settlePayment, type PaymentOutcome } from "../services/tripPayment.service.js";
+import type { TopUpOutcome } from "../services/wallet.service.js";
+import { sendTopUpEmail } from "../services/email.service.js";
+import { announcePaidTrips } from "./trip.controller.js";
 import { logActivity } from "../services/activityLog.service.js";
 import { notifyWallet } from "../services/notificationEvents.service.js";
 import { AppError } from "../utils/AppError.js";
@@ -27,6 +31,8 @@ function callerId(req: Request) {
 // whichever casing the gateway sends them.
 function logOutcome(req: Request, before: Transaction, outcome: TopUpOutcome) {
   const { transaction: after, credited, failedNow } = outcome;
+  // A payment for trips: the rider hears about the trips (settleAndAnnounce), not about a top-up.
+  const forTrips = paidTripIds(after).length > 0;
   const activity = {
     ...WALLET_ACTIVITY,
     targetId: after.id,
@@ -39,8 +45,11 @@ function logOutcome(req: Request, before: Transaction, outcome: TopUpOutcome) {
     logActivity(req, {
       ...activity,
       action: "wallet.topup_settled",
-      description: `Wallet topped up with ${after.currency} ${after.amount.toFixed(2)}`,
+      description: forTrips
+        ? `Paid ${after.currency} ${after.amount.toFixed(2)} for trips`
+        : `Wallet topped up with ${after.currency} ${after.amount.toFixed(2)}`,
     });
+    if (forTrips) return;
     void notifyWallet(after.userId as string, "topUp", {
       id: after.id,
       amount: after.amount,
@@ -61,7 +70,30 @@ function logOutcome(req: Request, before: Transaction, outcome: TopUpOutcome) {
   }
 }
 
+// Settles a payment, answers with respond, then tells and records what came of it: the top-up, or the trips it paid for.
+export async function settleAndAnnounce(
+  req: Request,
+  payment: Transaction,
+  respond: (outcome: PaymentOutcome) => void | Promise<void>,
+) {
+  const outcome = await settlePayment(payment);
+  if (!outcome.error) await respond(outcome);
+
+  logOutcome(req, payment, outcome);
+  if (outcome.keptInWallet > 0) {
+    const { id, userId, currency } = outcome.transaction;
+    const amount = outcome.keptInWallet;
+    void notifyWallet(userId as string, "topUp", { id, amount, currency });
+    void sendTopUpEmail(userId as string, amount, currency);
+  }
+  await announcePaidTrips(req, outcome);
+  // Only now: the trips that did go through are announced, and the gateway or the app tries again for the rest.
+  if (outcome.error) throw outcome.error;
+}
+
 export async function getWallet(req: Request, res: Response) {
+  // An unanswered paid request gives its money back once it expires: do that before showing the balance.
+  await tripModel.expireStale({ riderUserId: callerId(req) });
   const wallet = await walletModel.getWallet(callerId(req));
   sendSuccess(res, "Wallet retrieved successfully", { ...wallet, currency: CURRENCY });
 }
@@ -149,11 +181,9 @@ export async function verifyTopUp(req: Request, res: Response) {
     throw AppError.notFound(`Top-up not found: ${reference}`);
   }
 
-  const outcome = await confirmTopUp(topUp);
-
-  sendSuccess(res, "Top-up retrieved successfully", outcome.transaction);
-
-  logOutcome(req, topUp, outcome);
+  await settleAndAnnounce(req, topUp, ({ transaction }) => {
+    sendSuccess(res, "Top-up retrieved successfully", transaction);
+  });
 }
 
 // Public: the gateway's own check (readWebhook) refuses a forged call before anything else happens. Answers 200 to
@@ -171,9 +201,9 @@ export async function handlePaymentWebhook(req: Request, res: Response) {
 
   // One gateway can't settle another's payment.
   if (topUp?.type === "topup" && topUp.provider === providerName) {
-    const outcome = await confirmTopUp(topUp);
-    sendSuccess(res, "Webhook handled");
-    logOutcome(req, topUp, outcome);
+    await settleAndAnnounce(req, topUp, () => {
+      sendSuccess(res, "Webhook handled");
+    });
     return;
   }
 

@@ -1,4 +1,4 @@
-import { transactionModel, type Transaction } from "../models/transaction.model.js";
+import { paidTripIds, transactionModel, type Transaction } from "../models/transaction.model.js";
 import { walletModel } from "../models/wallet.model.js";
 import { findPaymentProvider } from "./payment.service.js";
 import { toPesewas } from "../utils/money.js";
@@ -11,6 +11,8 @@ const logger = createLogger("app");
 export interface TopUpOutcome {
   transaction: Transaction;
   credited: boolean;
+  // The gateway says the last attempt was declined. The transaction stays pending: a checkout can be retried.
+  declined?: boolean;
   // Set when this call marked the top-up failed, with why; the caller records it in the audit trail.
   failedNow?: string;
 }
@@ -41,6 +43,7 @@ export async function confirmTopUp(topUp: Transaction): Promise<TopUpOutcome> {
   if (payment.status === "reversed") {
     return failed(topUp, `${provider.label} reported the payment as reversed`);
   }
+  if (payment.status === "declined") return { ...unchanged, declined: true };
   if (payment.status !== "success") return unchanged;
 
   const expected = toPesewas(topUp.amount);
@@ -55,8 +58,9 @@ export async function confirmTopUp(topUp: Transaction): Promise<TopUpOutcome> {
   }
 
   const settled = await walletModel.settleTopUp(topUp.providerReference);
-  // Only the call that credited it sends the receipt, so repeated or simultaneous deliveries send one.
-  if (settled?.credited) {
+  // Only the call that credited it sends the receipt, so repeated or simultaneous deliveries send one. A payment for
+  // trips isn't a top-up to the rider: tripPayment.service tells them what became of it.
+  if (settled?.credited && paidTripIds(settled.transaction).length === 0) {
     void sendTopUpEmail(
       topUp.userId as string,
       settled.transaction.amount,

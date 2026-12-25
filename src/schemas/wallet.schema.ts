@@ -88,7 +88,8 @@ export const paystackEventSchema = z.looseObject({
 export const walletResponseSchema = z.object({
   balance: moneySchema.meta({ description: "Money in the wallet, in GHS", example: 120.5 }),
   heldAmount: moneySchema.meta({
-    description: "Part of the balance reserved for accepted trips that haven't been charged yet",
+    description:
+      "Part of the balance reserved for trips that are accepted, or already paid for directly, and haven't been charged yet",
     example: 20,
   }),
   availableBalance: moneySchema.meta({
@@ -136,7 +137,8 @@ export const transactionResponseSchema = z.object({
     example: 170.5,
   }),
   metadata: z.record(z.string(), z.unknown()).nullable().meta({
-    description: "Extra detail, e.g. failureReason when a top-up failed",
+    description:
+      "Extra detail, e.g. failureReason when a top-up failed, or tripIds when a top-up is a direct payment for trips",
   }),
   availableAt: z.iso.datetime().nullable().meta({
     description:

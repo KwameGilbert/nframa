@@ -21,6 +21,7 @@ import { walletRouter } from "./wallet.routes.js";
 import { deviceRouter } from "./device.routes.js";
 import { notificationRouter } from "./notification.routes.js";
 import { tripRouter } from "./trip.routes.js";
+import { tripPaymentRouter } from "./tripPayment.routes.js";
 import { docsRouter } from "./docs.routes.js";
 import { activityLogRouter } from "./activityLog.routes.js";
 import { paymentMethodRouter } from "./paymentMethod.routes.js";
@@ -35,6 +36,7 @@ router.use(healthRouter);
 // Before adminUserRouter: GET /admin/:userId would otherwise match "/admin/activity-logs", "/admin/trips", etc.
 router.use(activityLogRouter);
 router.use(tripRouter);
+router.use(tripPaymentRouter);
 router.use(userRouter);
 // Before driverProfileRouter: GET/POST /driver/:userId would otherwise match "/driver/verification..."
 // first (same segment count, registered-order wins), 400ing every verification-document request.

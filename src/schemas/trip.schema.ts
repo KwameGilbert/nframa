@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TRIP_STATUSES } from "../models/trip.model.js";
+import { TRIP_PAYMENT_METHODS, TRIP_STATUSES } from "../models/trip.model.js";
 import { fareBreakdownSchema } from "./fare.schema.js";
 import { TRANSACTION_TYPES } from "./wallet.schema.js";
 import { today } from "../utils/tripTime.js";
@@ -27,8 +27,14 @@ const pageFields = {
 
 export const tripStatusSchema = z.enum(TRIP_STATUSES).meta({
   description:
-    "pending: waiting for the driver; accepted: seat confirmed and the total held in the rider's wallet; boarded: scanned on board (the hold became the charge, plus any wait charge); completed: dropped off and the driver paid; declined (by the driver); cancelled (by the rider or driver); no_show: never boarded (reported by the driver after the boarding window, or by the system trips.staleAfterHours after the scheduled drop-off), the hold released; expired (the driver didn't answer in time)",
+    "awaiting_payment: the rider chose mobile money and hasn't yet (the driver can't see it); pending: waiting for the driver; accepted: seat confirmed and the total held in the rider's wallet; boarded: scanned on board (the hold became the charge); completed: dropped off and the driver paid; declined (by the driver); cancelled (by the rider or driver); no_show: never boarded. Reported by the driver (cancelledBy driver) it is charged in full, no refund; settled by the system trips.staleAfterHours after the scheduled drop-off (cancelledBy system) the hold is released; expired (not paid, or not answered by the driver, in time)",
   example: "accepted",
+});
+
+export const tripPaymentMethodSchema = z.enum(TRIP_PAYMENT_METHODS).meta({
+  description:
+    "wallet: held from the rider's balance once the driver accepts; mobile_money: paid on the payment gateway's page when booking, before the driver sees the request",
+  example: "wallet",
 });
 
 export const availableTripsQuerySchema = z.object({
@@ -69,6 +75,7 @@ export const createTripSchema = z.object({
   tripDate: tripDateSchema,
   pickup: placeSchema(PICKUP_EXAMPLE),
   dropoff: placeSchema(DROPOFF_EXAMPLE),
+  paymentMethod: tripPaymentMethodSchema.default("wallet"),
 });
 
 export type CreateTripInput = z.infer<typeof createTripSchema>;
@@ -222,20 +229,32 @@ export const tripSchema = z.object({
   scheduledPickupAt: z.iso.datetime(),
   scheduledDropoffAt: z.iso.datetime(),
   expiresAt: z.iso.datetime().nullable().meta({
-    description: "When a pending request expires if the driver doesn't answer; null otherwise",
+    description:
+      "When an unpaid trip expires if the rider doesn't pay, or a pending one if the driver doesn't answer; null otherwise",
   }),
   fare: money(17.95, "What the driver earns"),
   platformFee: money(1.8),
   bookingFee: money(1),
   totalAmount: money(20.75, "What the rider pays: fare + fees"),
-  driverEarnings: money(17.95, "The fare, plus the wait charge once boarded: paid on completion"),
-  waitCharge: money(0, "Charged at boarding for the wait past the grace period, no fees; 0 before"),
+  driverEarnings: money(
+    17.95,
+    "The fare: paid on completion, or when the driver reports a no-show",
+  ),
+  waitCharge: money(0, "Always 0 for now: waiting is free"),
   waitMinutes: z.number().int().nullable().meta({
     description:
       "Minutes the driver waited, from their arrival (or the scheduled pickup, if later) to the scan; 0 without an arrival mark; null until boarded",
     example: 7,
   }),
-  heldAmount: money(20.75, "Held in the rider's wallet while the trip is accepted"),
+  heldAmount: money(
+    20.75,
+    "Held in the rider's wallet while the trip is accepted (from the payment on, when paid directly)",
+  ),
+  paymentMethod: tripPaymentMethodSchema,
+  paidAt: z.iso
+    .datetime()
+    .nullable()
+    .meta({ description: "When a direct payment came in; null for a wallet trip or while unpaid" }),
   fareBreakdown: fareBreakdownSchema.extend({ currency: z.literal("GHS") }),
   acceptedAt: z.iso.datetime().nullable(),
   arrivedAt: z.iso

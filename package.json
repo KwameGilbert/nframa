@@ -9,7 +9,7 @@
     "test:coverage": "vitest run --coverage",
     "dev": "cross-env NODE_ENV=development tsx watch --import ./src/instrument.ts src/index.ts",
     "build": "tsc",
-    "start": "node --import ./dist/instrument.js dist/index.js",
+    "start": "node dist/database/migrate.js && node --import ./dist/instrument.js dist/index.js",
     "typecheck": "tsc --noEmit && tsc -p tests",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

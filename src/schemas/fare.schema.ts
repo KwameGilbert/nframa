@@ -18,7 +18,7 @@ export const estimateFareSchema = z.object({
   pickup: pointSchema({ lat: 5.6224, lng: -0.1737 }),
   dropoff: pointSchema({ lat: 5.556, lng: -0.182 }),
   waitMinutes: z.number().min(0).max(600).optional().meta({
-    description: "Minutes the driver is expected to wait; the grace period is free",
+    description: "Minutes the driver is expected to wait. Ignored for now: waiting is free",
     example: 8,
   }),
 });
@@ -31,7 +31,7 @@ export const fareBreakdownSchema = z.object({
   base: money(5).meta({ description: "Flat base fare" }),
   distance: money(12.4).meta({ description: "Distance charge (km x per-km rate)" }),
   time: money(4.5).meta({ description: "Travel-time charge (minutes x per-minute rate)" }),
-  wait: money(1.5).meta({ description: "Wait charge beyond the grace period" }),
+  wait: money(1.5).meta({ description: "Wait charge: always 0 for now, waiting is free" }),
   fare: money(23.4).meta({ description: "Fare subtotal: base + distance + time + wait" }),
   platformFee: money(2.34).meta({ description: "Platform fee, fixed or a percent of the fare" }),
   bookingFee: money(1).meta({ description: "Booking fee, fixed or a percent of the fare" }),

@@ -1,4 +1,5 @@
 import { createLogger } from "../config/logger.js";
+import { tripModel } from "../models/trip.model.js";
 import { walletModel } from "../models/wallet.model.js";
 
 const logger = createLogger("app");
@@ -14,11 +15,22 @@ async function releaseDue(): Promise<void> {
   }
 }
 
+// Expires requests nobody answered, which gives a paid one's money back to the rider without waiting for a read.
+async function expireRequests(): Promise<void> {
+  try {
+    await tripModel.expireStale();
+  } catch (err) {
+    logger.warn({ err }, "Error in trip request expiry sweep");
+  }
+}
+
 // Runs at startup, then every 10 minutes. A held credit is released at most one interval after its availableAt;
 // GET /wallet's nextReleaseAt says when it's due, not when the sweep picks it up.
 export function startEarningsReleaseSweep(): void {
   void releaseDue();
+  void expireRequests();
   setInterval(() => {
     void releaseDue();
+    void expireRequests();
   }, INTERVAL_MS);
 }

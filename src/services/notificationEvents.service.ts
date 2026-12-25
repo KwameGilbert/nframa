@@ -102,7 +102,7 @@ export function notifyTrip(
       case "noShow":
         return {
           title: "Marked as a no-show",
-          body: `Your driver reported that you didn't show up for your trip on ${when(trip)}. You weren't charged.`,
+          body: `Your driver reported that you didn't show up for your trip on ${when(trip)}. A booked seat isn't refunded.`,
           data,
         };
     }

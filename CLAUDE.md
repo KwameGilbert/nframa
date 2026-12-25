@@ -31,7 +31,7 @@ Never co author claude in git commits, just make the commit directly.
 
 **Never run `pnpm migrate` / `pnpm migrate:rollback` without asking.** Write and edit migration files as needed, then say which migrations need running (and against which DB) and ask whether the user runs them or I do.
 
-The app does **not** migrate on boot — a new migration's table doesn't exist until the user runs `pnpm migrate`, so routes that need it 500 until then. If a migration file's **content** changes after Knex already recorded it as applied (tracked by filename, not content), `migrate:latest` won't pick up the change — that still needs an explicit `migrate:rollback` + `migrate` from the user.
+The server image and `pnpm start` run pending migrations before the server starts (`src/database/migrate.ts`: a failure stops the start; it records the compiled files under their `.ts` names, the same as `pnpm migrate`). So a merged migration reaches the deployed database by itself: it must be safe to run unattended. `pnpm dev` does **not** migrate — there a new migration's table doesn't exist until the user runs `pnpm migrate`, so routes that need it 500 until then. If a migration file's **content** changes after Knex already recorded it as applied (tracked by filename, not content), `migrate:latest` won't pick up the change — that still needs an explicit `migrate:rollback` + `migrate` from the user.
 
 Never edit an already migrated migration script.
 

@@ -325,8 +325,8 @@ export function sendTripEmail(
           subject: "You were marked as a no-show",
           heading: "No-show reported",
           body:
-            `${hi}your driver reported that you didn't show up for this trip. You weren't charged.</p>` +
-            tripSummary(trip),
+            `${hi}your driver came to the pickup and reported that you didn't show up for this trip. A booked seat isn't refunded.</p>` +
+            `${tripSummary(trip)}<p>Total charged: ${money(trip.totalAmount)}</p>`,
         };
       case "completedRider":
         return {

@@ -104,10 +104,12 @@ export async function walletOf(userId: string) {
   return { balance: Number(wallet?.balance ?? 0), heldAmount: Number(wallet?.heldAmount ?? 0) };
 }
 
-// The invariant hold/capture/release keep: what a rider's wallet holds is exactly what their accepted trips hold.
+// The invariant hold/capture/release keep: what a rider's wallet holds is exactly what their accepted trips,
+// and their pending ones already paid for directly, hold.
 export async function expectHoldsMatchTrips(userId: string) {
   const [{ sum }] = await db("trips")
-    .where({ riderUserId: userId, status: "accepted" })
+    .where({ riderUserId: userId })
+    .whereIn("status", ["pending", "accepted"])
     .select(db.raw(`coalesce(sum("heldAmount"), 0) as sum`));
   expect((await walletOf(userId)).heldAmount).toBe(Number(sum));
 }
