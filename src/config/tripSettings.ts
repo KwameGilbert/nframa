@@ -104,8 +104,7 @@ export const TRIP_SETTINGS = {
     type: "number",
     min: 1,
     default: 15,
-    description:
-      "Minutes a rider paying by mobile money has to pay before the unpaid trip expires",
+    description: "Minutes a rider paying by mobile money has to pay before the unpaid trip expires",
   },
   "trips.bookingWindowDays": {
     type: "number",
