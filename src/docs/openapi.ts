@@ -25,6 +25,7 @@ import "./sosIncident.docs.js";
 import "./support.docs.js";
 import "./supportCategory.docs.js";
 import "./trip.docs.js";
+import "./tripPayment.docs.js";
 import "./user.docs.js";
 import "./vehicle.docs.js";
 import "./verification.docs.js";

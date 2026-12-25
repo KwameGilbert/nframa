@@ -6,6 +6,7 @@ import { assertPermission, assertSelfOrPermission } from "../middlewares/authori
 import { commuteRoute } from "../services/maps.service.js";
 import { logActivity } from "../services/activityLog.service.js";
 import { AppError } from "../utils/AppError.js";
+import { announcePaidTrips } from "./trip.controller.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
 import { today } from "../utils/tripTime.js";
 import type {
@@ -126,7 +127,10 @@ export async function updateDriverCommute(req: Request, res: Response) {
     throw AppError.notFound(`Commute not found: ${id}`);
   }
 
+  const cancelled = guarded ? await tripModel.cancelUnpaidFrom(id, today()) : [];
+
   sendSuccess(res, "Commute updated successfully", commute);
+  await announcePaidTrips(req, { confirmed: [], cancelled });
 
   logActivity(req, {
     ...COMMUTE_ACTIVITY,

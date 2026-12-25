@@ -98,6 +98,7 @@ const RESOURCES: Record<string, { table?: string; module?: string }> = {
   "/roles": { table: "roles", module: "roles" },
   "/safety": { table: "sosIncidents" },
   "/settings": { table: "settings", module: "settings" },
+  "/trip-payments": { table: "transactions" },
   "/trips": { module: "trips" },
   "/trips/{tripId}/reports": { table: "tripReports" },
   "/users": { table: "users", module: "users" },

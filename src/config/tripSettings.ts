@@ -100,6 +100,13 @@ export const TRIP_SETTINGS = {
     default: 30,
     description: "Minutes a pending trip request waits for the driver before it expires",
   },
+  "trips.paymentExpiryMinutes": {
+    type: "number",
+    min: 1,
+    default: 15,
+    description:
+      "Minutes a rider paying by mobile money has to pay before the unpaid trip expires",
+  },
   "trips.bookingWindowDays": {
     type: "number",
     min: 1,

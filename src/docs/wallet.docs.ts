@@ -19,7 +19,7 @@ registry.registerPath({
   tags: ["Driver - Wallet", "Rider - Wallet"],
   summary: "Get my wallet balance (any signed-in user)",
   description:
-    "The caller's own wallet. heldAmount is money reserved for accepted trips that haven't been charged yet; availableBalance (balance - heldAmount) is what can be spent. For a driver, pendingBalance is earnings and tips still on hold (finance.earningsHoldHours, default 24h); they move into balance shortly after nextReleaseAt. status is frozen when an admin froze the wallet: money still comes in, nothing goes out (423). An account that has never had money moved has a zero, active wallet.",
+    "The caller's own wallet. heldAmount is money reserved for trips that are accepted, or already paid for directly, and haven't been charged yet; availableBalance (balance - heldAmount) is what can be spent. For a driver, pendingBalance is earnings and tips still on hold (finance.earningsHoldHours, default 24h); they move into balance shortly after nextReleaseAt. status is frozen when an admin froze the wallet: money still comes in, nothing goes out (423). An account that has never had money moved has a zero, active wallet.",
   security: [{ bearerAuth: [] }],
   responses: {
     200: successResponse("Wallet retrieved successfully", walletResponseSchema),
@@ -96,7 +96,7 @@ registry.registerPath({
   tags: ["System - Webhooks"],
   summary: "Paystack webhook (called by Paystack, not by apps)",
   description:
-    "Paystack posts payment events here. Each payment gateway has its own /webhooks/{name} path; a name the server has no gateway for answers 404. No access token: the x-paystack-signature header (HMAC-SHA512 of the raw body with the Paystack secret key) must match, or the request is refused with no effect. On charge.success for a pending top-up, the payment is re-checked with Paystack (the event's own amount is never trusted) and the wallet credited once, however many times the event is delivered. Every correctly signed event gets 200, including ones for unknown references or other event types, so Paystack stops retrying.",
+    "Paystack posts payment events here. Each payment gateway has its own /webhooks/{name} path; a name the server has no gateway for answers 404. No access token: the x-paystack-signature header (HMAC-SHA512 of the raw body with the Paystack secret key) must match, or the request is refused with no effect. On charge.success for a pending top-up, the payment is re-checked with Paystack (the event's own amount is never trusted) and the wallet credited once, however many times the event is delivered. When the payment was for trips (POST /trip-payments), they become requests in the same call. Every correctly signed event gets 200, including ones for unknown references or other event types, so Paystack stops retrying.",
   request: {
     headers: z.object({
       "x-paystack-signature": z.string().meta({

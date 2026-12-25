@@ -4,6 +4,7 @@ import { BaseModel } from "./BaseModel.js";
 import { settingModel } from "./setting.model.js";
 import { transactionModel } from "./transaction.model.js";
 import { heldUntil, walletModel } from "./wallet.model.js";
+import { WAIT_CHARGES_ENABLED } from "../config/features.js";
 import { calculateWait, type WaitSettings } from "../services/fare.service.js";
 import { EARTH_RADIUS_METERS, type Point } from "../services/geo.js";
 import { AppError } from "../utils/AppError.js";
@@ -14,6 +15,7 @@ import { departureAt } from "../utils/tripTime.js";
 import type { AdminListTripsQuery } from "../schemas/trip.schema.js";
 
 export const TRIP_STATUSES = [
+  "awaiting_payment",
   "pending",
   "accepted",
   "declined",
@@ -24,12 +26,17 @@ export const TRIP_STATUSES = [
   "expired",
 ] as const;
 
+// wallet: held from the balance when the driver accepts. mobile_money: paid on the payment gateway's page when booking,
+// before the driver sees it.
+export const TRIP_PAYMENT_METHODS = ["wallet", "mobile_money"] as const;
+
+export type TripPaymentMethod = (typeof TRIP_PAYMENT_METHODS)[number];
 export type TripStatus = (typeof TRIP_STATUSES)[number];
 
 // A seat is used only once the trip is accepted; a pending request doesn't take one.
 const SEAT_STATUSES: TripStatus[] = ["accepted", "boarded", "completed"];
 // Trips still in play: at most one per rider, commute and date (trips_one_active_per_rider).
-const ACTIVE_STATUSES: TripStatus[] = ["pending", "accepted", "boarded"];
+const ACTIVE_STATUSES: TripStatus[] = ["awaiting_payment", "pending", "accepted", "boarded"];
 // Riders who hold a seat and haven't been dropped off yet: they're the stops on a run.
 const ON_BOARD_STATUSES: TripStatus[] = ["accepted", "boarded"];
 
@@ -60,6 +67,10 @@ export interface Trip {
   driverEarnings: number;
   waitCharge: number;
   heldAmount: number;
+  paymentMethod: TripPaymentMethod;
+  // When a direct payment came in; null for a wallet trip, or while unpaid.
+  paidAt: Date | null;
+  paidTransactionId: string | null;
   fareBreakdown: Record<string, unknown>;
   boardingCode: string;
   riderLat: number | null;
@@ -123,6 +134,7 @@ export type NewTrip = Pick<
   | "totalAmount"
   | "driverEarnings"
   | "fareBreakdown"
+  | "paymentMethod"
 >;
 
 // What the lazy sweeps are narrowed to (one trip, commute, rider or driver).
@@ -215,6 +227,8 @@ export function publicTrip(t: Trip) {
     waitCharge: t.waitCharge,
     waitMinutes: t.waitMinutes,
     heldAmount: t.heldAmount,
+    paymentMethod: t.paymentMethod,
+    paidAt: t.paidAt,
     fareBreakdown: t.fareBreakdown,
     acceptedAt: t.acceptedAt,
     arrivedAt: t.arrivedAt,
@@ -227,6 +241,15 @@ export function publicTrip(t: Trip) {
     updatedAt: t.updatedAt,
   };
 }
+
+// A trip the rider chose to pay for directly isn't a request until it's paid: its driver never hears of it, even if
+// it was cancelled or expired unpaid.
+export function isRequested(trip: Pick<Trip, "paymentMethod" | "paidAt">): boolean {
+  return trip.paymentMethod === "wallet" || trip.paidAt !== null;
+}
+
+// isRequested in SQL, for queries with trips joined as "t".
+const REQUESTED_SQL = `(t."paymentMethod" = 'wallet' or t."paidAt" is not null)`;
 
 const sqlList = (statuses: TripStatus[]) => statuses.map((status) => `'${status}'`).join(", ");
 
@@ -350,6 +373,11 @@ class TripModel extends BaseModel<Trip> {
     return trip;
   }
 
+  async findByIds(ids: string[]): Promise<Trip[]> {
+    const rows: Trip[] = await this.table.whereIn("id", ids);
+    return rows.map((row) => this.sanitize(row));
+  }
+
   // Pass trx (after locking the commute row) when the count decides whether a seat can be given.
   async seatsTaken(commuteId: string, tripDate: string, trx: Knex = db): Promise<number> {
     const row = await trx("trips")
@@ -365,16 +393,39 @@ class TripModel extends BaseModel<Trip> {
     return Math.max(commute.capacity - (await this.seatsTaken(commuteId, tripDate, trx)), 0);
   }
 
-  // Pending requests past expiresAt are expired lazily, by whoever reads them next. Safe to run anytime: a
-  // pending trip holds no money. criteria narrows it (e.g. to one commute or rider). Returns how many expired.
-  expireStale(criteria: TripCriteria = {}) {
-    return this.table
-      .where({ ...criteria, status: "pending" })
-      .where("expiresAt", "<=", db.fn.now())
+  // Pending requests and unpaid trips past expiresAt are expired lazily, by whoever reads them next (and by the
+  // earnings release sweep, so a paid request's money comes back even if nobody looks). Safe to run anytime: most
+  // hold no money, and those already paid release it one by one under the trip lock. criteria narrows it (e.g. to one
+  // commute or rider). Returns how many expired.
+  async expireStale(criteria: TripCriteria = {}): Promise<number> {
+    const overdue = () => this.table.where(criteria).where("expiresAt", "<=", db.fn.now());
+    let expired: number = await overdue()
+      .whereIn("status", ["awaiting_payment", "pending"])
+      .where({ heldAmount: 0 })
       .update({ status: "expired", expiresAt: null, updatedAt: new Date() });
+
+    const paid: { id: string }[] = await overdue()
+      .where({ status: "pending" })
+      .where("heldAmount", ">", 0)
+      .select("id");
+    for (const { id } of paid) {
+      if (await this.expirePaid(id)) expired++;
+    }
+    return expired;
   }
 
-  // A driver's pending requests (none hold money), oldest first: declined when the driver goes offline.
+  // The driver never answered a paid request: the money goes back to the rider's available balance.
+  private expirePaid(tripId: string): Promise<boolean> {
+    return db.transaction(async (trx) => {
+      const trip = await this.lockIn(trx, tripId);
+      if (trip.status !== "pending" || !trip.expiresAt || trip.expiresAt > new Date()) return false;
+      if (trip.heldAmount > 0) await walletModel.release(trx, trip.riderUserId, trip.heldAmount);
+      await this.updateIn(trx, tripId, { status: "expired", heldAmount: 0, expiresAt: null });
+      return true;
+    });
+  }
+
+  // A driver's pending requests, oldest first: declined when the driver goes offline.
   async pendingIdsForDriver(driverUserId: string): Promise<string[]> {
     await this.expireStale({ driverUserId });
     const rows: { id: string }[] = await this.table
@@ -401,7 +452,7 @@ class TripModel extends BaseModel<Trip> {
       .select("id", "status");
     for (const trip of stale) {
       try {
-        if (trip.status === "accepted") await this.reportNoShow(trip.id, "system");
+        if (trip.status === "accepted") await this.closeNeverBoarded(trip.id);
         else await this.completeTrip(trip.id);
       } catch (err) {
         // Settled by someone else in the meantime.
@@ -521,13 +572,17 @@ class TripModel extends BaseModel<Trip> {
   }
 
   // A new request: pending (no seat, no money), or accepted straight away when the driver auto-accepts, in
-  // which case the seat and the hold are taken in the same transaction as the insert (commute lock first).
+  // which case the seat and the hold are taken in the same transaction as the insert (commute lock first). A trip to be
+  // paid for directly only waits for its payment, whatever the driver's setting: confirmPaid does the rest.
   async createTrip(fields: NewTrip, { autoAccept }: { autoAccept: boolean }): Promise<Trip> {
     // Boarding codes are random, so a clash is rare but possible: retry with a new one.
     for (let attempt = 1; ; attempt++) {
       try {
         return await db.transaction(async (trx) => {
           const row = { ...fields, boardingCode: generateCode("TR") };
+          if (fields.paymentMethod !== "wallet") {
+            return this.insertIn(trx, { ...row, status: "awaiting_payment" });
+          }
           if (!autoAccept) return this.insertIn(trx, { ...row, status: "pending" });
 
           await lockBookableCommute(trx, fields.commuteId);
@@ -552,9 +607,83 @@ class TripModel extends BaseModel<Trip> {
     }
   }
 
+  // Gets a rider's unpaid trips ready for a payment attempt: gives it its full time, though never past a pickup. All of
+  // them, or none (409).
+  async startPaying(riderUserId: string, tripIds: string[], expiresAt: Date): Promise<Trip[]> {
+    return db.transaction(async (trx) => {
+      const rows: Trip[] = await trx("trips")
+        .where({ riderUserId, status: "awaiting_payment" })
+        .whereIn("id", tripIds)
+        .where("scheduledPickupAt", ">", trx.fn.now())
+        .update({
+          expiresAt: trx.raw(`least(?::timestamptz, "scheduledPickupAt")`, [expiresAt]),
+          updatedAt: new Date(),
+        })
+        .returning("*");
+      if (rows.length !== tripIds.length) {
+        throw AppError.conflict("Some of these trips are no longer waiting for payment");
+      }
+      return rows.map((row) => this.sanitize(row));
+    });
+  }
+
+  // Turns a trip whose payment has just reached the rider's wallet into a request: holds its total, then leaves it
+  // pending for the driver, or accepted when they auto-accept. When it can't go ahead any more (the driver went
+  // offline, the seats are gone, the pickup passed), it's cancelled and the money stays in the wallet as the refund.
+  // undefined when it wasn't waiting for payment: already confirmed, or cancelled or expired meanwhile.
+  async confirmPaid(
+    tripId: string,
+    {
+      paidTransactionId,
+      autoAccept,
+      requestExpiryMinutes,
+    }: { paidTransactionId: string; autoAccept: boolean; requestExpiryMinutes: number },
+  ): Promise<Trip | undefined> {
+    const found = await this.findById(tripId);
+    if (found?.status !== "awaiting_payment") return undefined;
+
+    try {
+      return await db.transaction(async (trx) => {
+        await lockBookableCommute(trx, found.commuteId);
+        const trip = await this.lockIn(trx, tripId);
+        if (trip.status !== "awaiting_payment") return undefined;
+        const now = new Date();
+        if (trip.scheduledPickupAt <= now) {
+          throw AppError.conflict("This trip's pickup time has already passed");
+        }
+        await this.assertSeatLeft(trx, trip.commuteId, trip.tripDate);
+        await walletModel.hold(trx, trip.riderUserId, trip.totalAmount);
+        const expiresAt = new Date(
+          Math.min(now.getTime() + requestExpiryMinutes * 60_000, trip.scheduledPickupAt.getTime()),
+        );
+        return this.updateIn(trx, tripId, {
+          paidAt: now,
+          paidTransactionId,
+          heldAmount: trip.totalAmount,
+          ...(autoAccept
+            ? { status: "accepted", acceptedAt: now, expiresAt: null }
+            : { status: "pending", expiresAt }),
+        });
+      });
+    } catch (err) {
+      if (!(err instanceof AppError && [409, 423].includes(err.statusCode))) throw err;
+      return this.closeTrip(tripId, {
+        status: "cancelled",
+        verb: "cancel",
+        from: ["awaiting_payment"],
+        by: "system",
+        reason: err.message,
+      }).catch((closing: unknown) => {
+        // Cancelled or expired by someone else in the meantime.
+        if (closing instanceof AppError && closing.statusCode === 409) return undefined;
+        throw closing;
+      });
+    }
+  }
+
   // Accepts a pending request: gives it a seat and holds its total in the rider's wallet, in one transaction
   // taking the locks in order (commute, trip, then the rider's wallet inside hold), so two accepts can never
-  // hand out the same seat or the same money.
+  // hand out the same seat or the same money. One paid for when booking already holds its total.
   async acceptWithHold(tripId: string): Promise<Trip> {
     const found = await this.findById(tripId);
     if (!found) throw AppError.notFound(`Trip not found: ${tripId}`);
@@ -569,7 +698,9 @@ class TripModel extends BaseModel<Trip> {
       }
       await this.assertSeatLeft(trx, trip.commuteId, trip.tripDate);
       try {
-        await walletModel.hold(trx, trip.riderUserId, trip.totalAmount);
+        if (trip.heldAmount === 0) {
+          await walletModel.hold(trx, trip.riderUserId, trip.totalAmount);
+        }
       } catch (err) {
         // The request passed the balance check when made, but the rider may have spent the money since.
         if (err instanceof AppError && err.statusCode === 409) {
@@ -586,16 +717,18 @@ class TripModel extends BaseModel<Trip> {
     });
   }
 
-  // Riders cancel pending or accepted trips; drivers only accepted ones (a pending request is declined); admins can cancel pending or accepted trips.
+  // Riders and admins cancel trips that are unpaid, pending or accepted; drivers only accepted ones (a pending request
+  // is declined).
   cancelTrip(
     tripId: string,
     { by, reason }: { by: "rider" | "driver" | "system" | "admin"; reason?: string },
   ) {
-    const from: TripStatus[] = by === "driver" ? ["accepted"] : ["pending", "accepted"];
+    const from: TripStatus[] =
+      by === "driver" ? ["accepted"] : ["awaiting_payment", "pending", "accepted"];
     return this.closeTrip(tripId, { status: "cancelled", verb: "cancel", from, by, reason });
   }
 
-  // The driver says no to a pending request. It holds no money, so nothing moves.
+  // The driver says no to a pending request. Money moves only if it was paid for when booking: the hold goes back.
   declineTrip(tripId: string, reason?: string) {
     return this.closeTrip(tripId, {
       status: "declined",
@@ -606,18 +739,87 @@ class TripModel extends BaseModel<Trip> {
     });
   }
 
-  // The rider never came: the hold goes back and nobody is charged or paid.
-  reportNoShow(tripId: string, by: "driver" | "system") {
+  // The driver came to the pickup and the rider didn't: no refund. The hold becomes the trip's charge, and the driver
+  // and the platform are paid as if it had been ridden. Only with the driver's arrival marked (checked against their
+  // location), since reporting it earns them money.
+  reportNoShow(tripId: string): Promise<Trip> {
+    return db.transaction(async (trx) => {
+      const trip = await this.lockIn(trx, tripId);
+      if (trip.status !== "accepted") {
+        throw AppError.conflict(`Can't report a no-show for a trip that is ${trip.status}`);
+      }
+      if (!trip.arrivedAt) {
+        throw AppError.conflict("You can only report a no-show after marking your arrival");
+      }
+      const now = new Date();
+      await this.chargeHold(trx, trip);
+      await this.payOut(trx, trip, now);
+      return this.updateIn(trx, tripId, {
+        status: "no_show",
+        heldAmount: 0,
+        cancelledAt: now,
+        cancelledBy: "driver",
+        cancellationReason: NO_SHOW_REASON,
+      });
+    });
+  }
+
+  // Nobody boarded, completed or reported the trip. Who let whom down isn't known (the driver may never have come), so
+  // the hold goes back and nobody is charged or paid.
+  private closeNeverBoarded(tripId: string) {
     return this.closeTrip(tripId, {
       status: "no_show",
       verb: "report a no-show for",
       from: ["accepted"],
-      by,
-      reason: by === "driver" ? NO_SHOW_REASON : NEVER_BOARDED_REASON,
+      by: "system",
+      reason: NEVER_BOARDED_REASON,
     });
   }
 
-  // Ends a trip before boarding. The status is re-checked under the row lock, and an accepted trip's hold goes
+  // Turns an accepted trip's hold into its charge. Accepting holds exactly the total: anything else is a bug, and
+  // would undercharge.
+  private async chargeHold(trx: Knex.Transaction, trip: Trip) {
+    if (trip.heldAmount !== trip.totalAmount) {
+      throw new Error(
+        `Trip ${trip.id} holds ${trip.heldAmount}, not its total ${trip.totalAmount}`,
+      );
+    }
+    await walletModel.capture(trx, {
+      userId: trip.riderUserId,
+      tripId: trip.id,
+      amount: trip.heldAmount,
+    });
+  }
+
+  // Pays a charged trip out: the driver's earnings, held (pending, in pendingBalance) until heldUntil(at), then moved
+  // into the balance by the earnings release sweep; and the platform's cut (platform fee plus booking fee), on the
+  // platform account. transactions_one_per_trip_type refuses a second time.
+  private async payOut(trx: Knex.Transaction, trip: Trip, at: Date) {
+    if (trip.driverEarnings > 0) {
+      await walletModel.move(trx, {
+        userId: trip.driverUserId,
+        delta: { pendingBalance: trip.driverEarnings },
+        row: {
+          tripId: trip.id,
+          type: "driverEarning",
+          direction: "credit",
+          amount: trip.driverEarnings,
+          status: "pending",
+          availableAt: await heldUntil(at),
+        },
+      });
+    }
+    const platformFee = roundMoney(Number(trip.platformFee) + Number(trip.bookingFee));
+    if (platformFee > 0) {
+      await walletModel.recordPlatformIn(trx, {
+        tripId: trip.id,
+        type: "platformFee",
+        amount: platformFee,
+      });
+    }
+  }
+
+  // Ends a trip before boarding. The status is re-checked under the row lock, and any hold goes
   // back to the rider with it.
   private async closeTrip(
     tripId: string,
@@ -682,22 +884,18 @@ class TripModel extends BaseModel<Trip> {
       if (trip.status !== "accepted") {
         throw AppError.conflict(`Can't board a trip that is ${trip.status}`);
       }
-      // Accepting holds exactly the total: anything else is a bug, and boarding would undercharge.
-      if (trip.heldAmount !== trip.totalAmount) {
-        throw new Error(
-          `Trip ${tripId} holds ${trip.heldAmount}, not its total ${trip.totalAmount}`,
-        );
-      }
       const boardedAt = new Date();
-      const { waitMinutes, waitCharge: waitOwed } = calculateWait({ ...trip, boardedAt }, wait);
-      const rider = { userId: trip.riderUserId, tripId };
-      await walletModel.capture(trx, { ...rider, amount: trip.heldAmount });
+      const waited = calculateWait({ ...trip, boardedAt }, wait);
+      const { waitMinutes } = waited;
+      const waitOwed = WAIT_CHARGES_ENABLED ? waited.waitCharge : 0;
+      await this.chargeHold(trx, trip);
       // The wallet stays locked from the capture, so this is what the rider can still spend.
       const spendable = await walletModel.spendableIn(trx, trip.riderUserId);
       const waitCharge = roundMoney(Math.min(waitOwed, spendable));
       if (waitCharge > 0) {
         await walletModel.recordIn(trx, {
-          ...rider,
+          userId: trip.riderUserId,
+          tripId,
           type: "waitCharge",
           direction: "debit",
           amount: waitCharge,
@@ -716,10 +914,7 @@ class TripModel extends BaseModel<Trip> {
     });
   }
 
-  // Pays the driver for a boarded trip (fare plus any wait charge), once: the status is re-checked under the trip
-  // lock, with transactions_one_per_trip_type as the backstop. The earning is held (pending, in pendingBalance) until
-  // heldUntil(completedAt), then the earnings release sweep moves it into the balance. The platform's cut (platform
-  // fee plus booking fee) is recorded on the platform account.
+  // Pays the driver for a boarded trip, once: the status is re-checked under the trip lock.
   completeTrip(tripId: string): Promise<Trip> {
     return db.transaction(async (trx) => {
       const trip = await this.lockIn(trx, tripId);
@@ -727,28 +922,7 @@ class TripModel extends BaseModel<Trip> {
         throw AppError.conflict(`Can't complete a trip that is ${trip.status}`);
       }
       const completedAt = new Date();
-      if (trip.driverEarnings > 0) {
-        await walletModel.move(trx, {
-          userId: trip.driverUserId,
-          delta: { pendingBalance: trip.driverEarnings },
-          row: {
-            tripId,
-            type: "driverEarning",
-            direction: "credit",
-            amount: trip.driverEarnings,
-            status: "pending",
-            availableAt: await heldUntil(completedAt),
-          },
-        });
-      }
-      const platformFee = roundMoney(Number(trip.platformFee) + Number(trip.bookingFee));
-      if (platformFee > 0) {
-        await walletModel.recordPlatformIn(trx, {
-          tripId,
-          type: "platformFee",
-          amount: platformFee,
-        });
-      }
+      await this.payOut(trx, trip, completedAt);
       return this.updateIn(trx, tripId, { status: "completed", completedAt });
     });
   }
@@ -922,6 +1096,7 @@ class TripModel extends BaseModel<Trip> {
           if (when === "upcoming") upcoming(query);
           else query.whereNot(upcoming);
           if (status) query.where("t.status", status);
+          if (as === "driver") query.whereRaw(REQUESTED_SQL);
         });
     const order = when === "upcoming" ? "asc" : "desc";
 
@@ -1052,14 +1227,34 @@ class TripModel extends BaseModel<Trip> {
     };
   }
 
-  // Whether a commute has trips still in play (pending, accepted or boarded) from date on.
+  // Whether a commute has trips still in play (pending, accepted or boarded) from date on. Not unpaid ones: the driver
+  // can't see or cancel those (see cancelUnpaidFrom).
   async hasActiveTripsFrom(commuteId: string, date: string) {
     const row = await this.table
       .where({ commuteId })
       .where("tripDate", ">=", date)
       .whereIn("status", ACTIVE_STATUSES)
+      .whereNot({ status: "awaiting_payment" })
       .first("id");
     return row !== undefined;
+  }
+
+  // Cancels a commute's unpaid trips from date on, once its route or schedule has changed: their price and times no
+  // longer hold. A payment that still comes in stays in the rider's wallet. Returns them.
+  async cancelUnpaidFrom(commuteId: string, date: string): Promise<Trip[]> {
+    const rows: Trip[] = await this.table
+      .where({ commuteId, status: "awaiting_payment" })
+      .where("tripDate", ">=", date)
+      .update({
+        status: "cancelled",
+        expiresAt: null,
+        cancelledAt: new Date(),
+        cancelledBy: "system",
+        cancellationReason: "The driver changed this commute",
+        updatedAt: new Date(),
+      })
+      .returning("*");
+    return rows.map((row) => this.sanitize(row));
   }
 
   // Every trip on one date's run of a commute, soonest pickup first: the driver's manifest. Never the boarding
@@ -1068,6 +1263,7 @@ class TripModel extends BaseModel<Trip> {
     const matching = () =>
       db("trips as t")
         .where({ "t.commuteId": commuteId, "t.tripDate": tripDate })
+        .whereRaw(REQUESTED_SQL)
         .modify((query) => {
           if (status) query.where("t.status", status);
         });

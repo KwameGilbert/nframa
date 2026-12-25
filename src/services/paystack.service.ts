@@ -65,12 +65,21 @@ async function startPayment(input: StartPaymentInput): Promise<StartedPayment> {
 }
 
 // Paystack's "failed" and "abandoned" aren't final: the payer can retry on the same reference and succeed.
+const CHECK_STATUSES: Record<string, PaymentCheck["status"]> = {
+  success: "success",
+  reversed: "reversed",
+  failed: "declined",
+};
+
 async function checkPayment(reference: string): Promise<PaymentCheck> {
   const data = await call<{ status: string; amount: number; currency: string }>(
     `/transaction/verify/${encodeURIComponent(reference)}`,
   );
-  const status = data.status === "success" || data.status === "reversed" ? data.status : "pending";
-  return { status, amountPesewas: data.amount, currency: data.currency };
+  return {
+    status: CHECK_STATUSES[data.status] ?? "pending",
+    amountPesewas: data.amount,
+    currency: data.currency,
+  };
 }
 
 // Paystack signs each webhook with an HMAC-SHA512 of the raw body, keyed with the secret key.

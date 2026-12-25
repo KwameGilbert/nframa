@@ -18,8 +18,9 @@ export interface StartedPayment {
 }
 
 export interface PaymentCheck {
-  // success and reversed are final. Everything else, a declined attempt the payer can retry included, is pending.
-  status: "success" | "reversed" | "pending";
+  // success and reversed are final. declined is the last attempt failing: the payer can still retry on the same page
+  // and succeed, so it never fails the transaction. Everything else is pending.
+  status: "success" | "reversed" | "declined" | "pending";
   amountPesewas: number;
   currency: string;
 }

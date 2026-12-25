@@ -4,6 +4,7 @@ import { settingModel } from "../src/models/setting.model.js";
 import { tripModel, type Trip } from "../src/models/trip.model.js";
 import { walletModel } from "../src/models/wallet.model.js";
 import { flushActivityLogs } from "../src/services/activityLog.service.js";
+import { WAIT_CHARGES_ENABLED } from "../src/config/features.js";
 import { roundMoney } from "../src/utils/money.js";
 import { loggableResponse } from "../src/middlewares/httpLogger.js";
 import { addDays, today } from "../src/utils/tripTime.js";
@@ -354,7 +355,28 @@ describe("a whole trip through the API", () => {
   });
 });
 
-describe("wait billing", () => {
+describe("waiting while wait charges are off", () => {
+  it.skipIf(WAIT_CHARGES_ENABLED)("counts the minutes but charges nothing", async () => {
+    const [{ driver, commute }, rider] = await Promise.all([bookableCommute(), newRider(100)]);
+    const trip = await acceptedToday(commute, rider.userId, {
+      pickupIn: -(30 * MINUTE + 10_000),
+      arrivedAt: new Date(Date.now() - 40 * MINUTE),
+    });
+    await riderAt(trip.id, pickupOf(trip));
+
+    const res = await scan(driver, trip.boardingCode, pickupOf(trip));
+
+    expectStatus(res, 200);
+    expect(res.body.data).toMatchObject({
+      waitMinutes: 30,
+      waitCharge: 0,
+      driverEarnings: trip.fare,
+    });
+    expect((await walletOf(rider.userId)).balance).toBe(roundMoney(100 - trip.totalAmount));
+  });
+});
+
+describe.skipIf(!WAIT_CHARGES_ENABLED)("wait billing", () => {
   it("counts the wait from the later of arrival and the scheduled pickup, past the grace", async () => {
     const [{ driver, commute }, s] = await Promise.all([bookableCommute(), settings()]);
     const grace = s["fares.waitGraceMinutes"];
@@ -615,14 +637,16 @@ describe("concurrency", () => {
   it("lets only one of a boarding and a no-show settle a trip", async () => {
     const { commute } = await bookableCommute();
     const riders = await Promise.all([1, 2, 3].map(() => newRider(100)));
-    const trips = await Promise.all(riders.map((rider) => acceptedToday(commute, rider.userId)));
+    const trips = await Promise.all(
+      riders.map((rider) => acceptedToday(commute, rider.userId, { arrivedAt: new Date() })),
+    );
     const wait = { "fares.waitGraceMinutes": 5, "fares.waitPerMinuteRate": 0.5 };
 
     // Straight at the model: the routes' time checks never let both through, so this is the lock alone.
     const results = await Promise.allSettled(
       trips.flatMap((trip) => [
         tripModel.boardTrip(trip.id, pickupOf(trip), wait),
-        tripModel.reportNoShow(trip.id, "driver"),
+        tripModel.reportNoShow(trip.id),
       ]),
     );
     for (const [i, trip] of trips.entries()) {
@@ -630,7 +654,8 @@ describe("concurrency", () => {
       expect(pair.filter((r) => r.status === "fulfilled")).toHaveLength(1);
       const { status } = (await tripModel.findById(trip.id))!;
       const { balance } = await walletOf(riders[i].userId);
-      expect(balance).toBe(status === "boarded" ? roundMoney(100 - trip.totalAmount) : 100);
+      // Charged once, whichever won: a no-show isn't refunded.
+      expect(balance).toBe(roundMoney(100 - trip.totalAmount));
       expect(["boarded", "no_show"]).toContain(status);
       await expectInvariants(riders[i].userId);
     }
@@ -654,7 +679,7 @@ describe("the hold invariant at boarding", () => {
 });
 
 describe("POST /trips/:id/no-show", () => {
-  it("releases the hold once the boarding window has closed, charging nobody", async () => {
+  it("charges the rider and pays the driver, once the boarding window has closed", async () => {
     const [{ driver, commute }, s] = await Promise.all([bookableCommute(), settings()]);
     const [rider, boardedRider] = await Promise.all([newRider(100), newRider(100)]);
     const trip = await acceptedToday(commute, rider.userId);
@@ -682,6 +707,13 @@ describe("POST /trips/:id/no-show", () => {
       .update({
         scheduledPickupAt: new Date(Date.now() - (s["trips.boardingLateMinutes"] + 1) * MINUTE),
       });
+    expectError(
+      await noShow(driver, trip.id),
+      409,
+      "You can only report a no-show after marking your arrival",
+    );
+    expect(await walletOf(rider.userId)).toEqual({ balance: 100, heldAmount: trip.totalAmount });
+    await db("trips").where({ id: trip.id }).update({ arrivedAt: new Date() });
     const res = await noShow(driver, trip.id);
     expectStatus(res, 200);
     expect(res.body.message).toBe("No-show reported successfully");
@@ -691,14 +723,22 @@ describe("POST /trips/:id/no-show", () => {
       cancellationReason: "Rider did not show up",
       heldAmount: 0,
     });
-    expect(await walletOf(rider.userId)).toEqual({ balance: 100, heldAmount: 0 });
-    expect(await ledger(driver.userId)).toEqual([]);
+    expect(await walletOf(rider.userId)).toEqual({
+      balance: roundMoney(100 - trip.totalAmount),
+      heldAmount: 0,
+    });
+    expect((await walletModel.getWallet(driver.userId)).pendingBalance).toBe(trip.driverEarnings);
+    const platform = await db("transactions").where({ tripId: trip.id, account: "platform" });
+    expect(platform.map((row) => Number(row.amount))).toEqual([
+      roundMoney(trip.platformFee + trip.bookingFee),
+    ]);
     expectError(
       await noShow(driver, trip.id),
       409,
       "Can't report a no-show for a trip that is no_show",
     );
-    await expectInvariants(rider.userId);
+    expect(await ledger(driver.userId)).toHaveLength(1);
+    await expectInvariants(rider.userId, driver.userId);
 
     await flushActivityLogs();
     const entry = await db("activityLogs")
