@@ -1140,6 +1140,7 @@ Authorization: Bearer <accessToken>
         "dropoff": { "address": "Danquah Circle, Osu, Accra", "lat": 5.5635, "lng": -0.1806 },
         "scheduledPickupAt": "2026-10-01T07:34:00.000Z",
         "scheduledDropoffAt": "2026-10-01T07:44:26.000Z",
+        "arrivedAt": null,
         "totalAmount": 25.2,
         "driverEarnings": 22,
         "heldAmount": 25.2

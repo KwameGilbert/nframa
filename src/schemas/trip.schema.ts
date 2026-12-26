@@ -478,6 +478,9 @@ export const commuteManifestSchema = z.object({
         dropoff: place(DROPOFF_EXAMPLE),
         scheduledPickupAt: z.iso.datetime(),
         scheduledDropoffAt: z.iso.datetime(),
+        arrivedAt: z.iso.datetime().nullable().meta({
+          description: "When the driver marked arrival at this rider's pickup; null until then",
+        }),
         totalAmount: money(20.75, "What the rider pays"),
         driverEarnings: money(17.95, "What the driver earns"),
         heldAmount: money(20.75, "Held in the rider's wallet while the trip is accepted"),

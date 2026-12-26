@@ -166,6 +166,7 @@ interface ManifestRow extends PhoneColumns {
   dropoffLng: string;
   scheduledPickupAt: Date;
   scheduledDropoffAt: Date;
+  arrivedAt: Date | null;
   totalAmount: string;
   driverEarnings: string;
   heldAmount: string;
@@ -1311,6 +1312,7 @@ class TripModel extends BaseModel<Trip> {
           "t.dropoffLng",
           "t.scheduledPickupAt",
           "t.scheduledDropoffAt",
+          "t.arrivedAt",
           "t.totalAmount",
           "t.driverEarnings",
           "t.heldAmount",
@@ -1348,6 +1350,7 @@ class TripModel extends BaseModel<Trip> {
         },
         scheduledPickupAt: row.scheduledPickupAt,
         scheduledDropoffAt: row.scheduledDropoffAt,
+        arrivedAt: row.arrivedAt,
         totalAmount: Number(row.totalAmount),
         driverEarnings: Number(row.driverEarnings),
         heldAmount: Number(row.heldAmount),
