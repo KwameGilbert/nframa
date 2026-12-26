@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import * as cloudinaryService from "./cloudinary.service.js";
+import { constants } from "../config/constants/index.js";
 import {
   ATTACHMENT_RESOURCE_TYPE,
   ATTACHMENT_TYPES,
@@ -12,11 +13,7 @@ export interface UploadedFile {
   storageKey: string;
 }
 
-// Every upload lives under this Cloudinary folder, regardless of caller — the account (kwamegilbert) isn't
-// dedicated to this app, so this keeps Nframa's files namespaced away from anything else in it.
-const BASE_FOLDER = "nframa";
-
-// folder is a `/`-joined path under BASE_FOLDER (e.g. "verification/<userId>") kept out of the generated
+// folder is a `/`-joined path under CLOUDINARY_FOLDER (e.g. "verification/<userId>") kept out of the generated
 // file name so files can't collide, regardless of user.
 export async function uploadFile(
   buffer: Buffer,
@@ -25,7 +22,7 @@ export async function uploadFile(
 ): Promise<UploadedFile> {
   const { fileUrl, publicId } = await cloudinaryService.upload(
     buffer,
-    `${BASE_FOLDER}/${folder}`,
+    `${constants.providers.CLOUDINARY_FOLDER}/${folder}`,
     originalFilename,
   );
   return { fileUrl, storageKey: publicId };
@@ -56,7 +53,7 @@ export async function uploadAttachment(
   const resourceType = ATTACHMENT_RESOURCE_TYPE[kind];
   const id = randomUUID();
   // Raw files keep their extension in the public id; images and media get theirs from format.
-  const publicId = `${BASE_FOLDER}/${folder}/${id}${resourceType === "raw" ? `.${ext}` : ""}`;
+  const publicId = `${constants.providers.CLOUDINARY_FOLDER}/${folder}/${id}${resourceType === "raw" ? `.${ext}` : ""}`;
   const uploaded = await cloudinaryService.uploadPath(path, {
     publicId,
     resourceType,

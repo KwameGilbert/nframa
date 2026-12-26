@@ -1,3 +1,4 @@
+import { constants } from "../config/constants/index.js";
 import { createLogger } from "../config/logger.js";
 import {
   NOTIFICATION_TYPES,
@@ -28,9 +29,6 @@ import { sendWebPush } from "./webPush.service.js";
 
 const logger = createLogger("app");
 const pending = new Set<Promise<void>>();
-
-// Expo's per-request limit.
-const EXPO_BATCH = 100;
 
 export interface NotificationContent {
   title: string;
@@ -107,7 +105,7 @@ async function push(
 
   const expoSends = chunks(
     devices.filter((device) => device.platform !== "web"),
-    EXPO_BATCH,
+    constants.providers.EXPO_BATCH,
   ).map(async (batch) => {
     const results = await sendExpoPush(
       batch.map((device) => ({
@@ -151,7 +149,7 @@ async function push(
     }
   }
 
-  if (receipts.length > 0) void enqueueExpoReceipts(receipts);
+  if (receipts.length > 0) await enqueueExpoReceipts(receipts);
   // The query error would quote the tokens, so only its code is logged.
   await pushDeviceModel
     .removeByTokens(gone)

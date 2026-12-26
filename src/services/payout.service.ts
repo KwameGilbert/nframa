@@ -1,3 +1,5 @@
+import { findBank } from "../config/banks.js";
+import { constants } from "../config/constants/index.js";
 import { createLogger } from "../config/logger.js";
 import type { PaymentMethod } from "../models/paymentMethod.model.js";
 import {
@@ -12,21 +14,18 @@ import type { User } from "../models/user.model.js";
 import { AppError } from "../utils/AppError.js";
 import { newReference } from "../utils/code.js";
 import { maskedDetails } from "../utils/paymentDetails.js";
-import { CURRENCY, roundMoney, toPesewas } from "../utils/money.js";
+import { roundMoney, toPesewas } from "../utils/money.js";
 import { sendPayoutEmail } from "./email.service.js";
 import { notifyPayoutResult } from "./notificationEvents.service.js";
 import {
   activePaymentProvider,
+  canPayBank,
   findPaymentProvider,
   type TransferCheck,
 } from "./payment.service.js";
 
 const logger = createLogger("app");
 
-// Sending takes seconds; anything older without a result is looked up by the sweep.
-const RECHECK_AFTER_MS = 5 * 60_000;
-// A gateway may not know a transfer yet just after we started it. Still unknown a day later, it was never started.
-const NEVER_STARTED_AFTER_MS = 24 * 3_600_000;
 const FAILED_NOTE = "The payment couldn't be completed, so the money is back in your wallet.";
 
 export interface PayoutOutcome {
@@ -80,17 +79,27 @@ export function isOwnNumber(method: PaymentMethod, user: User): boolean {
   );
 }
 
-// A gateway can only pay Ghana numbers.
-export function isPayable({ type, metadata }: Pick<PaymentMethod, "type" | "metadata">): boolean {
-  if (type === "card") return false;
-  return type === "bank_account" || /^\+233\d{9}$/.test(String(metadata.phoneNumber));
+// Why the gateway in use can't send money to this account; undefined when it can.
+export function whyNotPayable({
+  type,
+  metadata,
+}: Pick<PaymentMethod, "type" | "metadata">): string | undefined {
+  if (type === "card") return "Money can't be sent to a card";
+  if (type === "bank_account") {
+    if (!findBank(metadata)) {
+      return "We don't know this account's bank. Remove it and save it again";
+    }
+    return canPayBank(metadata) ? undefined : "Money can't be sent to this bank right now";
+  }
+  return /^\+233\d{9}$/.test(String(metadata.phoneNumber))
+    ? undefined
+    : "Money can only be sent to a Ghana mobile money number";
 }
 
 function destinationOf(method: PaymentMethod, user: User): PayoutDestination {
   if (method.type === "card") throw new Error(`Payment method ${method.id} is a card`);
-  if (!isPayable(method)) {
-    throw AppError.conflict("Money can only be sent to a Ghana mobile money number");
-  }
+  const refusal = whyNotPayable(method);
+  if (refusal) throw AppError.conflict(refusal);
   return {
     type: method.type,
     displayName: method.displayName,
@@ -152,11 +161,15 @@ export async function requestPayout({
   const destination = destinationOf(method, user);
   const terms = await getWithdrawalTerms();
   if (amount < terms.minimumAmount) {
-    throw AppError.badRequest(`Amount must be at least ${CURRENCY} ${terms.minimumAmount}`);
+    throw AppError.badRequest(
+      `Amount must be at least ${constants.payments.CURRENCY} ${terms.minimumAmount}`,
+    );
   }
   const fee = withdrawalFee(destination.type, terms);
   if (amount <= fee) {
-    throw AppError.badRequest(`Amount must be more than the ${CURRENCY} ${fee} fee`);
+    throw AppError.badRequest(
+      `Amount must be more than the ${constants.payments.CURRENCY} ${fee} fee`,
+    );
   }
 
   const limit = terms.automaticLimit;
@@ -185,7 +198,7 @@ export async function rejectPayout(id: string, adminId: string, note: string) {
 
 // Hands an approved payout to its gateway, once: a payout is never sent twice. When the answer doesn't say what
 // happened (a timeout, a gateway error), the money may be on its way, so it stays approved until the webhook or the
-// sweep finds out. Never throws: the payout is saved either way.
+// checkSentWithdrawals job finds out. Never throws: the payout is saved either way.
 async function send(payout: Payout): Promise<PayoutOutcome> {
   try {
     const { name, details } = payout.destination!;
@@ -219,7 +232,7 @@ async function settle(payout: Payout, check: TransferCheck): Promise<PayoutOutco
   const neverStarted =
     check.status === "notFound" &&
     payout.status === "approved" &&
-    Date.now() - payout.decidedAt!.getTime() > NEVER_STARTED_AFTER_MS;
+    Date.now() - payout.decidedAt!.getTime() > constants.payments.PAYOUT_NEVER_STARTED_AFTER_MS;
 
   if (check.status !== "success" && check.status !== "failed" && !neverStarted) {
     return { payout, changed: false };
@@ -248,15 +261,4 @@ async function settle(payout: Payout, check: TransferCheck): Promise<PayoutOutco
 function announce(payout: Payout): void {
   void notifyPayoutResult(payout.userId, payout);
   void sendPayoutEmail(payout.userId, payout);
-}
-
-// Finds out what became of payouts whose webhook never came. One failing check doesn't stop the rest.
-export async function recheckPayouts(): Promise<void> {
-  for (const payout of await payoutModel.listUnsettled(new Date(Date.now() - RECHECK_AFTER_MS))) {
-    try {
-      await checkPayout(payout);
-    } catch (err) {
-      logger.warn({ err, payoutId: payout.id }, "Couldn't check a payout");
-    }
-  }
 }

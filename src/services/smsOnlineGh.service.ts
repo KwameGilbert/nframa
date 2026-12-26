@@ -1,11 +1,6 @@
+import { constants } from "../config/constants/index.js";
 import { AppError } from "../utils/AppError.js";
 import type { SmsBalance, SmsProvider } from "./sms.service.js";
-
-// SMSOnlineGH v5 REST API: https://dev.smsonlinegh.com/docs/v5/http/rest/index.html
-const SMSONLINEGH_SEND_URL = "https://api.smsonlinegh.com/v5/message/sms/send";
-const SMSONLINEGH_BALANCE_URL = "https://api.smsonlinegh.com/v5/account/balance";
-const HANDSHAKE_OK = 0;
-const GSM_TEXT = 0;
 
 interface SmsOnlineGhResponse<T> {
   handshake?: { id?: number; label?: string };
@@ -22,7 +17,7 @@ function headers(apiKey: string): Record<string, string> {
 
 // Success is HTTP 200 plus handshake 0 (HSHK_OK); a 200 can still carry an error handshake.
 function isOk(response: Response, body: SmsOnlineGhResponse<unknown> | null): boolean {
-  return response.ok && body?.handshake?.id === HANDSHAKE_OK;
+  return response.ok && body?.handshake?.id === constants.providers.SMSONLINEGH.HANDSHAKE_OK;
 }
 
 async function send(to: string, message: string): Promise<void> {
@@ -33,13 +28,13 @@ async function send(to: string, message: string): Promise<void> {
     throw new Error("SMSONLINEGH_API_KEY is not configured");
   }
 
-  const response = await fetch(SMSONLINEGH_SEND_URL, {
+  const response = await fetch(constants.providers.SMSONLINEGH.SEND_URL, {
     method: "POST",
     headers: headers(apiKey),
     // Their examples use 233… or 0… numbers, so the + of our "+233…" identifiers is dropped
     body: JSON.stringify({
       text: message,
-      type: GSM_TEXT,
+      type: constants.providers.SMSONLINEGH.GSM_TEXT,
       sender,
       destinations: [to.replace(/^\+/, "")],
     }),
@@ -60,7 +55,7 @@ async function getBalance(): Promise<SmsBalance> {
     throw new AppError("SMS is not configured", 503);
   }
 
-  const response = await fetch(SMSONLINEGH_BALANCE_URL, {
+  const response = await fetch(constants.providers.SMSONLINEGH.BALANCE_URL, {
     method: "POST",
     headers: headers(apiKey),
   }).catch(() => {

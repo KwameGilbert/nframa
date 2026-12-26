@@ -20,6 +20,7 @@ interface InitializeBody {
 const initialized = new Map<string, InitializeBody>(); // by reference
 const forced = new Map<string, Partial<PaystackResult>>();
 const failingEmails = new Set<string>();
+const failingChecks = new Set<string>(); // by reference
 
 // Transfers out, by our reference. What happens to one is decided by the account it goes to (planTransfer).
 type TransferPlan =
@@ -36,6 +37,7 @@ interface TransferBody {
   reference: string;
 }
 const plans = new Map<string, TransferPlan>(); // by account number
+const recipientBanks = new Map<string, string>(); // by account number
 const transfers = new Map<string, TransferBody & { status: string; calls: number }>();
 
 function answer(status: number, message: string, data?: object) {
@@ -51,6 +53,7 @@ function answerTransfer(url: string, init?: RequestInit): Response {
 
   const body = JSON.parse(String(init?.body));
   if (url.endsWith("/transferrecipient")) {
+    recipientBanks.set(body.account_number, body.bank_code);
     return plans.get(body.account_number) === "badAccount"
       ? answer(400, "Account number is invalid")
       : answer(200, "Recipient created", { recipient_code: `RCP_${body.account_number}` });
@@ -84,6 +87,7 @@ export function answerPaystack(url: string, init?: RequestInit): Response {
 
   // By default a payment has gone through for exactly the amount it was started with.
   const reference = decodeURIComponent(url.split("/transaction/verify/")[1] ?? "");
+  if (failingChecks.has(reference)) return answer(500, "Paystack is unavailable");
   const started = initialized.get(reference);
   if (!started) return answer(404, "Transaction reference not found");
 
@@ -116,9 +120,20 @@ export function failPaystackInitFor(email: string) {
   failingEmails.add(email);
 }
 
+// Makes looking up this payment fail, or work again.
+export function failPaystackCheckFor(reference: string, fails: boolean) {
+  if (fails) failingChecks.add(reference);
+  else failingChecks.delete(reference);
+}
+
 // How transfers to this account number (as Paystack sees it: 0541234567) will go.
 export function planTransfer(accountNumber: string, plan: TransferPlan) {
   plans.set(accountNumber, plan);
+}
+
+// The bank code Paystack was given for this account.
+export function paystackBankOf(accountNumber: string) {
+  return recipientBanks.get(accountNumber);
 }
 
 // What Paystack got for this transfer, how it stands, and how often it was asked for.

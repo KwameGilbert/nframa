@@ -1,15 +1,11 @@
+import { constants } from "../config/constants/index.js";
 import db from "../database/knex.js";
 import type { OverviewQuery, OverviewResponse } from "../schemas/overview.schema.js";
+import { dayOf, TODAY } from "../utils/utcDays.js";
 
 type Trend = OverviewResponse["trends"]["revenue"];
 type RecentAction = OverviewResponse["recentActions"][number];
 
-// Days are UTC calendar days, so every admin sees the same "today" whatever their timezone.
-const TODAY = `(now() AT TIME ZONE 'UTC')::date`;
-const DAY_OF = (column: string) => `("${column}" AT TIME ZONE 'UTC')::date`;
-
-const OPEN_INCIDENT_STATUSES = ["triggered", "underReview", "servicesContacted"];
-const OPEN_TICKET_STATUSES = ["open", "inProgress", "awaitingUser"];
 const PENDING_DOCUMENT_STATUSES = ["PENDING", "UNDER_REVIEW"];
 
 const VERIFICATION_LABELS = {
@@ -40,7 +36,8 @@ interface CountsRow {
   tripsYesterday: number;
   revenueToday: number;
   revenueYesterday: number;
-  openIncidents: number;
+  // SOS is off for now (plans/PARKED_FEATURES.md).
+  // openIncidents: number;
   pendingVerification: number;
   openTickets: number;
 }
@@ -54,13 +51,13 @@ async function getCounts(): Promise<CountsRow> {
       WHERE "status" = 'active' AND "deletedAt" IS NULL AND "role" IN ('rider', 'driver')
     ),
     completed AS (
-      SELECT ${DAY_OF("completedAt")} AS day
+      SELECT ${dayOf("completedAt")} AS day
       FROM "trips"
       WHERE "status" = 'completed' AND "completedAt" >= ((${TODAY} - 1)::timestamp AT TIME ZONE 'UTC')
     ),
     -- Revenue is what the ledger recorded for the platform (platform fee plus booking fee, per completed trip).
     revenue AS (
-      SELECT ${DAY_OF("createdAt")} AS day, "amount"
+      SELECT ${dayOf("createdAt")} AS day, "amount"
       FROM "transactions"
       WHERE "account" = 'platform' AND "type" = 'platformFee' AND "status" = 'success'
         AND "createdAt" >= ((${TODAY} - 1)::timestamp AT TIME ZONE 'UTC')
@@ -74,11 +71,13 @@ async function getCounts(): Promise<CountsRow> {
       (SELECT count(*) FROM completed WHERE day = ${TODAY} - 1)::int AS "tripsYesterday",
       (SELECT coalesce(sum("amount"), 0) FROM revenue WHERE day = ${TODAY})::float8 AS "revenueToday",
       (SELECT coalesce(sum("amount"), 0) FROM revenue WHERE day = ${TODAY} - 1)::float8 AS "revenueYesterday",
-      (SELECT count(*) FROM "sosIncidents" WHERE "status" = ANY(?))::int AS "openIncidents",
       (SELECT count(*) FROM "verificationDocuments" WHERE "status" = ANY(?) AND "deletedAt" IS NULL)::int AS "pendingVerification",
       (SELECT count(*) FROM "supportTickets" WHERE "status" = ANY(?))::int AS "openTickets"
     `,
-    [OPEN_INCIDENT_STATUSES, PENDING_DOCUMENT_STATUSES, OPEN_TICKET_STATUSES],
+    // SOS is off for now (plans/PARKED_FEATURES.md).
+    // (SELECT count(*) FROM "sosIncidents" WHERE "status" = ANY(?))::int AS "openIncidents", with
+    // constants.sos.ACTIVE_STATUSES first below.
+    [PENDING_DOCUMENT_STATUSES, constants.support.ACTIVE_STATUSES],
   );
   return rows[0]!;
 }
@@ -88,8 +87,8 @@ async function getTripActivity(days: number): Promise<OverviewResponse["tripActi
     `
     SELECT
       to_char(d.day, 'YYYY-MM-DD') AS "date",
-      (SELECT count(*) FROM "trips" t WHERE t."status" = 'completed' AND ${DAY_OF("completedAt")} = d.day)::int AS "completed",
-      (SELECT count(*) FROM "trips" t WHERE t."status" = 'cancelled' AND ${DAY_OF("cancelledAt")} = d.day)::int AS "cancelled"
+      (SELECT count(*) FROM "trips" t WHERE t."status" = 'completed' AND ${dayOf("completedAt")} = d.day)::int AS "completed",
+      (SELECT count(*) FROM "trips" t WHERE t."status" = 'cancelled' AND ${dayOf("cancelledAt")} = d.day)::int AS "cancelled"
     FROM generate_series(${TODAY} - (?::int - 1), ${TODAY}, interval '1 day') AS d(day)
     ORDER BY d.day
     `,
@@ -153,7 +152,8 @@ export async function getOverview({ days }: OverviewQuery): Promise<OverviewResp
       activeCarOwners: counts.activeCarOwners,
       tripsToday: counts.tripsToday,
       revenue: round2(counts.revenueToday),
-      openIncidents: counts.openIncidents,
+      // SOS is off for now (plans/PARKED_FEATURES.md).
+      // openIncidents: counts.openIncidents,
       pendingVerification: counts.pendingVerification,
       openTickets: counts.openTickets,
     },

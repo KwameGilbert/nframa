@@ -104,6 +104,7 @@ New notifications arrive live as a socket event (see SOCKET_KEYS.md):
 Some notifications go only to admins with the right role:
 
 - **`sos.deskAlert`** (high priority, no inbox): Emitted to the `admin:safety` room (admins with `sos: read`).
+- **`finance.deskAlert`** (high priority, no inbox, push only): from `alertAboutStuckMoney`, to admins with `payouts: read` (withdrawals) or `finance: read` (payments). Counts only.
 - **`report.deskUrgent`** (high priority, no inbox): Emitted to the `admin:reports` room (admins with `reports: read`).
 
 These are never stored in a user's inbox; they're real-time alerts for the safety and reports desks.

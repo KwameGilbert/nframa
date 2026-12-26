@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { findBank } from "../config/banks.js";
 import { paymentMethodModel, type PaymentMethod } from "../models/paymentMethod.model.js";
 import { logActivity } from "../services/activityLog.service.js";
 import { sendPaymentMethodReviewEmail } from "../services/email.service.js";
@@ -46,12 +47,15 @@ function summarize({ type, displayName, ...details }: CreatePaymentMethodInput) 
         displayName: displayName ?? `${String(d.network).toUpperCase()} ${mask(d.phoneNumber)}`,
         metadata: details,
       };
-    case "bank_account":
+    case "bank_account": {
+      const bank = findBank(d);
+      if (!bank) throw AppError.badRequest("Unknown bank: choose one from GET /banks");
       return {
-        identifier: `bank:${String(d.bankCode).toLowerCase()}:${d.accountNumber}`,
-        displayName: displayName ?? `${d.bankName} ${mask(d.accountNumber)}`,
-        metadata: details,
+        identifier: `bank:${bank.code}:${d.accountNumber}`,
+        displayName: displayName ?? `${bank.name} ${mask(d.accountNumber)}`,
+        metadata: { ...details, bankCode: bank.code, bankName: bank.name },
       };
+    }
   }
 }
 

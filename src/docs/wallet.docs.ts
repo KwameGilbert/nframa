@@ -49,13 +49,17 @@ registry.registerPath({
   tags: ["Driver - Wallet", "Rider - Wallet"],
   summary: "Start a wallet top-up (any signed-in user)",
   description:
-    "Records a pending top-up and returns the payment gateway's checkout to send the rider to (authorizationUrl, or accessCode for the gateway's mobile SDK when it has one). The gateway is the server's choice (Paystack for now), so open whatever URL comes back. The wallet is credited once the payment is confirmed — by the gateway's webhook, or by POST /wallet/topup/{reference}/verify after the redirect back. The amount must be within the wallet.minTopUp and wallet.maxTopUp settings.",
+    "Records a pending top-up and returns the payment gateway's checkout to send the rider to (authorizationUrl, or accessCode for the gateway's mobile SDK when it has one). The gateway is the server's choice, so open whatever URL comes back; method picks one of the ways GET /payment-options lists. The wallet is credited once the payment is confirmed — by the gateway's webhook, or by POST /wallet/topup/{reference}/verify after the redirect back. The amount must be within the wallet.minTopUp and wallet.maxTopUp settings.",
   security: [{ bearerAuth: [] }],
   request: { body: { content: { "application/json": { schema: topUpSchema } } } },
   responses: {
     201: successResponse("Top-up started successfully", topUpResponseSchema),
     400: errorResponse("Invalid amount, or outside the top-up limits"),
     401: unauthorized,
+    409: errorResponse(
+      "The gateway in use doesn't offer this method",
+      "This way of paying isn't available right now",
+    ),
     429: rateLimitedResponse,
     502: errorResponse(
       "The payment gateway couldn't start the payment (the top-up is recorded as failed)",

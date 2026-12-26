@@ -1,4 +1,5 @@
 import type { Knex } from "knex";
+import { constants } from "../config/constants/index.js";
 import db from "../database/knex.js";
 import { toTransaction, type Transaction } from "../models/transaction.model.js";
 import type { Payout } from "../models/payout.model.js";
@@ -9,12 +10,7 @@ import type {
   ListFinanceTransactionsQuery,
   ListFinanceWalletsQuery,
 } from "../schemas/finance.schema.js";
-
-// Days are UTC calendar days, as on the overview.
-const TODAY = `(now() AT TIME ZONE 'UTC')::date`;
-const DAY_OF = (column: string) => `("${column}" AT TIME ZONE 'UTC')::date`;
-
-const CASH_FLOW_DAYS = 7;
+import { dayOf, TODAY } from "../utils/utcDays.js";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -95,11 +91,11 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
   ] = await Promise.all([
     db.raw<{ rows: OverviewRow[] }>(`
       WITH charges AS (
-        SELECT "amount", ${DAY_OF("createdAt")} AS day FROM "transactions"
+        SELECT "amount", ${dayOf("createdAt")} AS day FROM "transactions"
         WHERE "type" IN ('tripCharge', 'waitCharge') AND "status" = 'success'
       ),
       fees AS (
-        SELECT "amount", ${DAY_OF("createdAt")} AS day FROM "transactions"
+        SELECT "amount", ${dayOf("createdAt")} AS day FROM "transactions"
         WHERE "account" = 'platform' AND "type" = 'platformFee' AND "status" = 'success'
       ),
       owed AS (
@@ -129,13 +125,13 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
       SELECT
         to_char(d.day, 'YYYY-MM-DD') AS "date",
         (SELECT coalesce(sum("amount"), 0) FROM "transactions"
-          WHERE "type" = 'topup' AND "status" = 'success' AND ${DAY_OF("updatedAt")} = d.day)::float8 AS "inflow",
+          WHERE "type" = 'topup' AND "status" = 'success' AND ${dayOf("updatedAt")} = d.day)::float8 AS "inflow",
         (SELECT coalesce(sum("amount"), 0) FROM "transactions"
-          WHERE "type" = 'payout' AND "status" = 'success' AND ${DAY_OF("updatedAt")} = d.day)::float8 AS "outflow"
+          WHERE "type" = 'payout' AND "status" = 'success' AND ${dayOf("updatedAt")} = d.day)::float8 AS "outflow"
       FROM generate_series(${TODAY} - (?::int - 1), ${TODAY}, interval '1 day') AS d(day)
       ORDER BY d.day
       `,
-      [CASH_FLOW_DAYS],
+      [constants.payments.CASH_FLOW_DAYS],
     ),
   ]);
 

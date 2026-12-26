@@ -1,8 +1,7 @@
+import { constants } from "./constants/index.js";
 import type { ResourceType } from "../services/cloudinary.service.js";
 
 export type AttachmentKind = "image" | "video" | "audio" | "document";
-
-const MB = 1024 * 1024;
 
 // What a support message can carry. ext is the stored file's extension (raw files keep it in their public id,
 // which is what makes them download with the right type).
@@ -41,10 +40,10 @@ export const ATTACHMENT_TYPES: Record<string, { kind: AttachmentKind; ext: strin
 };
 
 export const ATTACHMENT_MAX_BYTES: Record<AttachmentKind, number> = {
-  image: 10 * MB,
-  video: 50 * MB,
-  audio: 16 * MB,
-  document: 10 * MB,
+  image: 10 * constants.uploads.MEGABYTE,
+  video: 50 * constants.uploads.MEGABYTE,
+  audio: 16 * constants.uploads.MEGABYTE,
+  document: 10 * constants.uploads.MEGABYTE,
 };
 
 // Cloudinary keeps audio under "video"; documents are "raw". Uploading with an explicit type (not "auto") makes

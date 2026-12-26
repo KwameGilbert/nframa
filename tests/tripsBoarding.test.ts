@@ -223,6 +223,12 @@ describe("POST /trips/:id/arrived", () => {
     expect(res.body.data).toMatchObject({ status: "accepted", boardingCode: null });
     const arrivedAt = res.body.data.arrivedAt;
     expect(arrivedAt).not.toBeNull();
+    // The driver's day list says so too: it's what the driver's app moves on to scanning from.
+    const sheet = await api
+      .get(`/commutes/${commute.id}/trips`)
+      .set(auth(driver.token))
+      .query({ date: today() });
+    expect(sheet.body.data.items[0]).toMatchObject({ tripId: trip.id, arrivedAt });
 
     // A repeat mark changes nothing, even from elsewhere.
     const again = await arrive(driver, trip.id, north(pickup, 5000));

@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import multer, { MulterError } from "multer";
 import type { NextFunction, Request, Response } from "express";
+import { constants } from "../config/constants/index.js";
 import {
   ALLOWED_ATTACHMENTS_TEXT,
   ATTACHMENT_MAX_BYTES,
@@ -10,9 +11,6 @@ import {
 } from "../config/supportAttachments.js";
 import { AppError } from "../utils/AppError.js";
 
-const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
-
 // Base64 data URI pattern: data:image/png;base64,...
 const BASE64_PATTERN = /^data:(image\/jpeg|image\/png|image\/webp|application\/pdf);base64,(.+)$/;
 
@@ -20,9 +18,9 @@ const BASE64_PATTERN = /^data:(image\/jpeg|image\/png|image\/webp|application\/p
 // upload) without ever touching a temp file on this server.
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_FILE_SIZE_BYTES },
+  limits: { fileSize: constants.uploads.MAX_FILE_BYTES },
   fileFilter: (_req, file, cb) => {
-    if (!ALLOWED_MIME_TYPES.includes(file.mimetype)) {
+    if (!constants.uploads.FILE_MIME_TYPES.includes(file.mimetype)) {
       cb(
         new AppError(`Unsupported file type: ${file.mimetype}. Allowed: JPEG, PNG, WEBP, PDF`, 400),
       );
@@ -50,7 +48,7 @@ export function uploadSingleFile(fieldName: string) {
         if (err instanceof MulterError) {
           const message =
             err.code === "LIMIT_FILE_SIZE"
-              ? `File too large. Maximum size is ${MAX_FILE_SIZE_BYTES / (1024 * 1024)}MB`
+              ? `File too large. Maximum size is ${constants.uploads.MAX_FILE_BYTES / constants.uploads.MEGABYTE}MB`
               : err.message;
           next(AppError.badRequest(message));
           return;
@@ -86,7 +84,7 @@ export function uploadSingleFile(fieldName: string) {
       }
 
       // Validate MIME type
-      if (!ALLOWED_MIME_TYPES.includes(mimeType)) {
+      if (!constants.uploads.FILE_MIME_TYPES.includes(mimeType)) {
         return next(
           AppError.badRequest(`Unsupported file type: ${mimeType}. Allowed: JPEG, PNG, WEBP, PDF`),
         );
@@ -101,10 +99,10 @@ export function uploadSingleFile(fieldName: string) {
       }
 
       // Check file size
-      if (buffer.length > MAX_FILE_SIZE_BYTES) {
+      if (buffer.length > constants.uploads.MAX_FILE_BYTES) {
         return next(
           AppError.badRequest(
-            `File too large. Maximum size is ${MAX_FILE_SIZE_BYTES / (1024 * 1024)}MB`,
+            `File too large. Maximum size is ${constants.uploads.MAX_FILE_BYTES / constants.uploads.MEGABYTE}MB`,
           ),
         );
       }
@@ -135,7 +133,7 @@ export function uploadSingleFile(fieldName: string) {
       if (err instanceof MulterError) {
         const message =
           err.code === "LIMIT_FILE_SIZE"
-            ? `File too large. Maximum size is ${MAX_FILE_SIZE_BYTES / (1024 * 1024)}MB`
+            ? `File too large. Maximum size is ${constants.uploads.MAX_FILE_BYTES / constants.uploads.MEGABYTE}MB`
             : err.message;
         next(AppError.badRequest(message));
         return;
@@ -145,18 +143,15 @@ export function uploadSingleFile(fieldName: string) {
   };
 }
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB each
-const IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
-
 // Up to maxCount images in one multipart request, under the same field name (a report's evidence). Images only,
 // unlike uploadSingleFile. A JSON request passes straight through with no files: express.json() caps bodies at
 // 100kb, far too small for photos, so images only travel as multipart. Files land in req.files.
 export function uploadImages(fieldName: string, maxCount: number) {
   const images = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_IMAGE_BYTES, files: maxCount },
+    limits: { fileSize: constants.uploads.MAX_IMAGE_BYTES, files: maxCount },
     fileFilter: (_req, file, cb) => {
-      if (!IMAGE_MIME_TYPES.includes(file.mimetype)) {
+      if (!constants.uploads.IMAGE_MIME_TYPES.includes(file.mimetype)) {
         cb(
           AppError.badRequest(`Unsupported file type: ${file.mimetype}. Allowed: JPEG, PNG, WEBP`),
         );
@@ -181,7 +176,7 @@ export function uploadImages(fieldName: string, maxCount: number) {
         const tooMany = err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE";
         const message =
           err.code === "LIMIT_FILE_SIZE"
-            ? `Image too large. Maximum size is ${MAX_IMAGE_BYTES / (1024 * 1024)}MB each`
+            ? `Image too large. Maximum size is ${constants.uploads.MAX_IMAGE_BYTES / constants.uploads.MEGABYTE}MB each`
             : tooMany
               ? `You can attach up to ${maxCount} images, under the '${fieldName}' field`
               : err.message;
@@ -198,9 +193,9 @@ export function uploadImages(fieldName: string, maxCount: number) {
 export function uploadImageFields(fields: readonly string[]) {
   const images = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_IMAGE_BYTES, files: fields.length },
+    limits: { fileSize: constants.uploads.MAX_IMAGE_BYTES, files: fields.length },
     fileFilter: (_req, file, cb) => {
-      if (!IMAGE_MIME_TYPES.includes(file.mimetype)) {
+      if (!constants.uploads.IMAGE_MIME_TYPES.includes(file.mimetype)) {
         cb(
           AppError.badRequest(`Unsupported file type: ${file.mimetype}. Allowed: JPEG, PNG, WEBP`),
         );
@@ -219,7 +214,7 @@ export function uploadImageFields(fields: readonly string[]) {
       if (err instanceof MulterError) {
         const message =
           err.code === "LIMIT_FILE_SIZE"
-            ? `Image too large. Maximum size is ${MAX_IMAGE_BYTES / (1024 * 1024)}MB each`
+            ? `Image too large. Maximum size is ${constants.uploads.MAX_IMAGE_BYTES / constants.uploads.MEGABYTE}MB each`
             : err.code === "LIMIT_UNEXPECTED_FILE" || err.code === "LIMIT_FILE_COUNT"
               ? `Send one image under each of ${fields.join(", ")}`
               : err.message;
@@ -274,7 +269,7 @@ export function uploadAttachments(fieldName = "attachments", maxCount = MAX_ATTA
         const tooMany = err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE";
         const message =
           err.code === "LIMIT_FILE_SIZE"
-            ? `File too large. Maximum size is ${LARGEST_ATTACHMENT / (1024 * 1024)}MB`
+            ? `File too large. Maximum size is ${LARGEST_ATTACHMENT / constants.uploads.MEGABYTE}MB`
             : tooMany
               ? `You can attach up to ${maxCount} files, under the '${fieldName}' field`
               : err.message;
@@ -290,7 +285,7 @@ export function uploadAttachments(fieldName = "attachments", maxCount = MAX_ATTA
         if (file.size > ATTACHMENT_MAX_BYTES[kind]) {
           next(
             AppError.badRequest(
-              `${KIND_PLURAL[kind]} can be at most ${ATTACHMENT_MAX_BYTES[kind] / (1024 * 1024)}MB each`,
+              `${KIND_PLURAL[kind]} can be at most ${ATTACHMENT_MAX_BYTES[kind] / constants.uploads.MEGABYTE}MB each`,
             ),
           );
           return;

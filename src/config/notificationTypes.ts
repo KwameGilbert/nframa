@@ -176,6 +176,13 @@ export const NOTIFICATION_TYPES = {
     inbox: true,
     lockScreen: "full",
   },
+  "finance.deskAlert": {
+    channel: "wallet",
+    priority: "high",
+    ttl: 24 * HOUR,
+    inbox: false,
+    lockScreen: "full",
+  },
   "payout.methodChanged": {
     channel: "account",
     priority: "high",

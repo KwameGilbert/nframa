@@ -1,8 +1,6 @@
+import { constants } from "../config/constants/index.js";
 import { AppError } from "../utils/AppError.js";
 import type { SmsBalance, SmsProvider } from "./sms.service.js";
-
-const ARKESEL_API_URL = "https://sms.arkesel.com/api/v2/sms/send";
-const ARKESEL_BALANCE_URL = "https://sms.arkesel.com/api/v2/clients/balance-details";
 
 async function send(to: string, message: string): Promise<void> {
   const apiKey = process.env.ARKESEL_API_KEY;
@@ -12,7 +10,7 @@ async function send(to: string, message: string): Promise<void> {
     throw new Error("ARKESEL_API_KEY is not configured");
   }
 
-  const response = await fetch(ARKESEL_API_URL, {
+  const response = await fetch(constants.providers.ARKESEL.SEND_URL, {
     method: "POST",
     headers: {
       "api-key": apiKey,
@@ -37,11 +35,11 @@ async function getBalance(): Promise<SmsBalance> {
     throw new AppError("SMS is not configured", 503);
   }
 
-  const response = await fetch(ARKESEL_BALANCE_URL, { headers: { "api-key": apiKey } }).catch(
-    () => {
-      throw AppError.badGateway("Couldn't reach the SMS provider, try again");
-    },
-  );
+  const response = await fetch(constants.providers.ARKESEL.BALANCE_URL, {
+    headers: { "api-key": apiKey },
+  }).catch(() => {
+    throw AppError.badGateway("Couldn't reach the SMS provider, try again");
+  });
   const body = (await response.json().catch(() => null)) as {
     data?: { sms_balance?: unknown; main_balance?: unknown };
   } | null;

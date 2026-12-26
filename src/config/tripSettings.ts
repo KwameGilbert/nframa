@@ -78,8 +78,9 @@ export const TRIP_SETTINGS = {
   "trips.routeToleranceKm": {
     type: "number",
     min: 0,
-    default: 1,
-    description: "How far, in km, a rider's pickup and drop-off may be from the commute's route",
+    default: 0.5,
+    description:
+      "How far, in km, a rider's pickup and drop-off may be from the road the commute follows",
   },
   "trips.boardingRadiusMeters": {
     type: "number",

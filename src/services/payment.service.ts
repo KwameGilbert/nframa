@@ -1,4 +1,6 @@
 import type { IncomingHttpHeaders } from "node:http";
+import { BANKS, findBank, type Bank } from "../config/banks.js";
+import type { PaymentWay } from "../schemas/payment.schema.js";
 import { AppError } from "../utils/AppError.js";
 import { paystackProvider } from "./paystack.service.js";
 
@@ -8,19 +10,31 @@ export interface StartPaymentInput {
   amountPesewas: number;
   payer: { userId: string; email: string | null };
   metadata?: Record<string, unknown>;
+  // One of the gateway's own options.
+  method: PaymentWay;
+}
+
+// A way to pay that a gateway offers, as apps show it.
+export interface PaymentOption {
+  method: PaymentWay;
+  title: string;
+  description: string;
+  // What the app must send besides method.
+  fields: string[];
 }
 
 export interface StartedPayment {
-  // The provider's hosted page the payer completes the payment on.
-  checkoutUrl: string;
+  // The provider's hosted page the payer completes the payment on; null when they approve it on their phone instead.
+  checkoutUrl: string | null;
   // For a provider's own mobile SDK; null when it has none.
   accessCode: string | null;
 }
 
 export interface PaymentCheck {
   // success and reversed are final. declined is the last attempt failing: the payer can still retry on the same page
-  // and succeed, so it never fails the transaction. Everything else is pending.
-  status: "success" | "reversed" | "declined" | "pending";
+  // and succeed, so it never fails the transaction. abandoned is the payer not having finished, which they still can.
+  // pending is the gateway still working on it.
+  status: "success" | "reversed" | "declined" | "abandoned" | "pending";
   amountPesewas: number;
   currency: string;
 }
@@ -58,6 +72,8 @@ export interface PaymentWebhook {
 export interface PaymentProvider {
   // What people see in messages and logs.
   label: string;
+  // The ways to pay it offers, in the order apps show them.
+  options: PaymentOption[];
   // Throws 503 when its keys are missing, so callers can refuse before recording anything.
   assertConfigured(): void;
   startPayment(input: StartPaymentInput): Promise<StartedPayment>;
@@ -78,10 +94,15 @@ export function findPaymentProvider(name: string | null): PaymentProvider | unde
   return name === null ? undefined : providers.get(name);
 }
 
+// The only place that reads PAYMENT_PROVIDER.
+function activeName(): string {
+  return (process.env.PAYMENT_PROVIDER || "paystack").toLowerCase();
+}
+
 // The gateway new payments start on: PAYMENT_PROVIDER (default paystack), read per call. Payments already started
 // stay with the gateway recorded on their transaction, so switching never strands one.
 export function activePaymentProvider(): { name: string; provider: PaymentProvider } {
-  const name = (process.env.PAYMENT_PROVIDER || "paystack").toLowerCase();
+  const name = activeName();
   const provider = providers.get(name);
   if (!provider) {
     throw Object.assign(AppError.serviceUnavailable("Payments are not configured"), {
@@ -90,4 +111,33 @@ export function activePaymentProvider(): { name: string; provider: PaymentProvid
   }
   provider.assertConfigured();
   return { name, provider };
+}
+
+// The same, for someone paying this way: refused before anything is recorded when the gateway doesn't offer it.
+export function providerForPaying(method: PaymentWay) {
+  const active = activePaymentProvider();
+  if (!active.provider.options.some((option) => option.method === method)) {
+    throw AppError.conflict("This way of paying isn't available right now");
+  }
+  return active;
+}
+
+// The ways to pay right now: none while no gateway is set up.
+export function paymentOptions(): PaymentOption[] {
+  try {
+    return activePaymentProvider().provider.options;
+  } catch (err) {
+    if (err instanceof AppError) return [];
+    throw err;
+  }
+}
+
+// The banks the active gateway can send money to.
+export function payableBanks(): Bank[] {
+  const name = activeName();
+  return BANKS.filter((bank) => bank.codes[name]);
+}
+
+export function canPayBank(details: Record<string, unknown>): boolean {
+  return !!findBank(details)?.codes[activeName()];
 }

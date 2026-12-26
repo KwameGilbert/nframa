@@ -327,6 +327,7 @@ describe("GET /commutes/:id/trips", () => {
       status: "accepted",
       tripDate: tomorrow(),
       rider: { id: kofi.userId, fullName: kofi.fullName, phone: fullPhone(kofi) },
+      arrivedAt: null,
       totalAmount: kofiTrip.totalAmount,
       heldAmount: kofiTrip.totalAmount,
     });

@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { constants } from "../config/constants/index.js";
 import { paymentMethodModel, type PaymentMethod } from "../models/paymentMethod.model.js";
 import { payoutModel } from "../models/payout.model.js";
 import { userModel, type User } from "../models/user.model.js";
@@ -7,13 +8,12 @@ import { logActivity } from "../services/activityLog.service.js";
 import {
   getWithdrawalTerms,
   isOwnNumber,
-  isPayable,
   payoutView,
   requestPayout,
+  whyNotPayable,
   withdrawalFee,
 } from "../services/payout.service.js";
 import { AppError } from "../utils/AppError.js";
-import { CURRENCY } from "../utils/money.js";
 import { maskedDetails } from "../utils/paymentDetails.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
 import type { ListPayoutsQuery, RequestWithdrawalInput } from "../schemas/payout.schema.js";
@@ -41,7 +41,8 @@ async function loadUser(id: string): Promise<User> {
 function blockedReason(method: PaymentMethod, user: User): string | null {
   if (method.type === "card")
     return "Withdraw to a mobile money number or a bank account, not a card";
-  if (!isPayable(method)) return "Money can only be sent to a Ghana mobile money number";
+  const refusal = whyNotPayable(method);
+  if (refusal) return refusal;
   if (method.isVerified) return null;
   if (method.verificationStatus === "failed") {
     return "We couldn't verify this account. Remove it and save it again with the correct details";
@@ -64,7 +65,7 @@ export async function getWithdrawalOptions(req: Request, res: Response) {
     availableBalance,
     minimumAmount: terms.minimumAmount,
     automaticLimit: terms.automaticLimit,
-    currency: CURRENCY,
+    currency: constants.payments.CURRENCY,
     destinations: methods.flatMap((method) => {
       if (method.type === "card") return [];
       const reason = blockedReason(method, user);
@@ -103,7 +104,7 @@ export async function requestWithdrawal(req: Request, res: Response) {
   logActivity(req, {
     ...WITHDRAWAL_ACTIVITY,
     action: "withdrawal.request",
-    description: `Asked to withdraw ${CURRENCY} ${payout.amount.toFixed(2)}`,
+    description: `Asked to withdraw ${constants.payments.CURRENCY} ${payout.amount.toFixed(2)}`,
     targetId: payout.id,
     after: payoutView(payout),
   });
@@ -137,7 +138,7 @@ export async function cancelWithdrawal(req: Request, res: Response) {
   logActivity(req, {
     ...WITHDRAWAL_ACTIVITY,
     action: "withdrawal.cancel",
-    description: `Cancelled a withdrawal of ${CURRENCY} ${payout.amount.toFixed(2)}`,
+    description: `Cancelled a withdrawal of ${constants.payments.CURRENCY} ${payout.amount.toFixed(2)}`,
     targetId: payout.id,
     before: { status: "pending" },
     after: { status: payout.status },

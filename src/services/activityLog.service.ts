@@ -21,9 +21,13 @@ export interface Activity {
   redact?: string[];
 }
 
-const SENSITIVE_KEY = /password|token|secret|otp|hash|storageKey/i;
+// routeLine because Google's terms don't allow its coordinates to be kept (and it's long).
+const SENSITIVE_KEY = /password|token|secret|otp|hash|storageKey|routeLine/i;
 const REDACTED = "[REDACTED]";
 const IGNORED_FIELDS = new Set(["updatedAt"]);
+
+// Who asked for the change: a request, or a background job (its name).
+export type ActivitySource = Request | { job: string };
 
 const logger = createLogger("error");
 const pending = new Set<Promise<unknown>>();
@@ -69,6 +73,28 @@ function requestBody(req: Request, extraKeys?: string[]) {
   return Object.keys(body).length > 0 ? redact(body, extraKeys) : null;
 }
 
+function sourceFields(source: ActivitySource, { actorId, redact: extraKeys }: Activity) {
+  if ("job" in source) {
+    return {
+      method: "CRON",
+      path: source.job,
+      requestBody: null,
+      ipAddress: null,
+      userAgent: null,
+      requestId: null,
+    };
+  }
+  return {
+    actorId: actorId ?? source.auth?.id ?? null,
+    method: source.method,
+    path: source.originalUrl.split("?")[0],
+    requestBody: requestBody(source, extraKeys),
+    ipAddress: source.ip ?? null,
+    userAgent: source.headers["user-agent"] ?? null,
+    requestId: source.id ? String(source.id) : null,
+  };
+}
+
 // Resolves once every entry logged so far is written. Anything reading the log straight after a request
 // (tests, shutdown) waits on this first.
 export async function flushActivityLogs() {
@@ -78,14 +104,14 @@ export async function flushActivityLogs() {
 // Records what a controller just did — called at the end of every action that changes something. Not
 // awaited: the write runs in the background, so the audit trail never slows a response down or fails a
 // request whose change already went through (a failed write is logged as an error instead).
-export function logActivity(req: Request, activity: Activity) {
+export function logActivity(source: ActivitySource, activity: Activity) {
   const write = Promise.resolve()
     .then(() => {
       const before = redact(activity.before);
       const after = redact(activity.after);
 
       return activityLogModel.record({
-        actorId: activity.actorId ?? req.auth?.id ?? null,
+        actorId: activity.actorId ?? null,
         module: activity.module,
         action: activity.action,
         description: activity.description,
@@ -93,15 +119,10 @@ export function logActivity(req: Request, activity: Activity) {
         targetId: activity.targetId ? normalizeTargetId(activity.targetId) : null,
         result: activity.error ? "failure" : "success",
         errorMessage: activity.error ?? null,
-        method: req.method,
-        path: req.originalUrl.split("?")[0],
-        requestBody: requestBody(req, activity.redact),
         before,
         after,
         changedFields: before && after ? changedFields(before, after) : null,
-        ipAddress: req.ip ?? null,
-        userAgent: req.headers["user-agent"] ?? null,
-        requestId: req.id ? String(req.id) : null,
+        ...sourceFields(source, activity),
       });
     })
     .catch((err: unknown) => logger.error({ err }, "Failed to write activity log"))

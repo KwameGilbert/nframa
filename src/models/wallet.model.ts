@@ -1,4 +1,5 @@
 import type { Knex } from "knex";
+import { constants } from "../config/constants/index.js";
 import db from "../database/knex.js";
 import { BaseModel } from "./BaseModel.js";
 import { toTransaction, type Transaction } from "./transaction.model.js";
@@ -69,12 +70,11 @@ function positiveMoney(amount: number): number {
 }
 
 const logger = createLogger("app");
-const RELEASE_BATCH = 500;
 
 // When a driver credit written at `from` (an earning or a tip) is released into the driver's balance.
 export async function heldUntil(from: Date = new Date()): Promise<Date> {
   const hours = await settingModel.getValue("finance.earningsHoldHours");
-  return new Date(from.getTime() + hours * 3_600_000);
+  return new Date(from.getTime() + hours * constants.time.HOUR_MS);
 }
 
 // The only code that changes a wallet balance or hold. Every balance change locks the wallet and writes its ledger row
@@ -310,7 +310,7 @@ class WalletModel extends BaseModel<Wallet> {
           if (after) q.whereRaw(`("availableAt", "id") > (?, ?)`, [after.availableAt, after.id]);
         })
         .orderBy([{ column: "availableAt" }, { column: "id" }])
-        .limit(RELEASE_BATCH)
+        .limit(constants.payments.EARNINGS_RELEASE_BATCH)
         .select("id", "userId", "amount", "availableAt");
 
       for (const row of due) {
@@ -331,7 +331,7 @@ class WalletModel extends BaseModel<Wallet> {
           }
         }
       }
-      if (due.length < RELEASE_BATCH) return released;
+      if (due.length < constants.payments.EARNINGS_RELEASE_BATCH) return released;
     }
   }
 

@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
+import { constants } from "../config/constants/index.js";
 import { isRequested, publicTrip, tripModel, type Trip } from "../models/trip.model.js";
-import { driverCommuteModel } from "../models/driverCommute.model.js";
+import { driverCommuteModel, type DriverCommute } from "../models/driverCommute.model.js";
 import { driverProfileModel } from "../models/driverProfile.model.js";
 import { riderProfileModel } from "../models/riderProfile.model.js";
 import { activityLogModel } from "../models/activityLog.model.js";
@@ -9,15 +10,11 @@ import { userModel } from "../models/user.model.js";
 import { walletModel } from "../models/wallet.model.js";
 import { assertPermission } from "../middlewares/authorize.js";
 import { findCommuteFor } from "./driverCommute.controller.js";
-import { logActivity } from "../services/activityLog.service.js";
-import { calculateFare, getFareSettings } from "../services/fare.service.js";
-import {
-  distanceToSegmentMeters,
-  haversineMeters,
-  progressAlong,
-  type Point,
-} from "../services/geo.js";
-import { commuteRoute, getRoute } from "../services/maps.service.js";
+import { logActivity, type ActivitySource } from "../services/activityLog.service.js";
+import { getFareSettings } from "../services/fare.service.js";
+import { haversineMeters, type Point } from "../services/geo.js";
+import { commuteRoute } from "../services/maps.service.js";
+import { matchStops, planRide, rideView } from "../services/ride.service.js";
 import { sendTripEmail } from "../services/email.service.js";
 import { emitToUser } from "../services/socket.service.js";
 import { notifyTrip } from "../services/notificationEvents.service.js";
@@ -34,13 +31,11 @@ import type {
   CreateTripInput,
   DeclineTripInput,
   ListTripsQuery,
+  QuoteTripInput,
   TripLocationInput,
 } from "../schemas/trip.schema.js";
 
 const TRIP_ACTIVITY = { module: "trips", targetType: "trip" } as const;
-
-// Once a seat is confirmed the rider may call the driver and look for the plate.
-const CONFIRMED_STATUSES = new Set(["accepted", "boarded", "completed"]);
 
 type TripDetail = NonNullable<Awaited<ReturnType<typeof tripModel.findDetail>>>;
 
@@ -72,7 +67,8 @@ function paginated<T>(
   };
 }
 
-const toProgress = (value: number) => Math.round(value * 10_000) / 10_000;
+// The road is only for getting to a trip that is still to come: the commute may have moved since.
+const isOver = (trip: Trip) => !constants.trips.ACTIVE_STATUSES.includes(trip.status);
 
 type RunRider = TripDetail["riders"][number];
 
@@ -93,13 +89,13 @@ function tripView(detail: TripDetail, viewerId: string | null) {
   const { trip, commute, driver, rider, vehicle, seatsLeft } = detail;
   const isRider = viewerId === trip.riderUserId;
   const isDriver = viewerId === trip.driverUserId;
-  const confirmed = CONFIRMED_STATUSES.has(trip.status);
+  const confirmed = constants.trips.SEAT_STATUSES.includes(trip.status);
   const riders = isRider && !confirmed ? [ownRun(trip)] : detail.riders;
 
   return {
     ...publicTrip(trip),
     boardingCode: isRider ? trip.boardingCode : null,
-    commute,
+    commute: { ...commute, routeLine: isOver(trip) ? null : commute.routeLine },
     driver: {
       fullName: driver.fullName,
       profilePicture: driver.profilePicture,
@@ -200,8 +196,8 @@ const boardingSettings = () => settingModel.getValues(BOARDING_SETTINGS);
 // trips.boardingLateMinutes after it. Deliberately not tied to tripDate: a pickup can fall after midnight.
 function assertBoardingWindow(trip: Trip, s: BoardingSettings, now: Date) {
   const pickup = trip.scheduledPickupAt.getTime();
-  const opens = new Date(pickup - s["trips.boardingEarlyMinutes"] * 60_000);
-  const closes = new Date(pickup + s["trips.boardingLateMinutes"] * 60_000);
+  const opens = new Date(pickup - s["trips.boardingEarlyMinutes"] * constants.time.MINUTE_MS);
+  const closes = new Date(pickup + s["trips.boardingLateMinutes"] * constants.time.MINUTE_MS);
   if (now < opens) throw AppError.conflict(`Boarding opens at ${opens.toISOString()}`);
   if (now > closes) throw AppError.conflict(`Boarding closed at ${closes.toISOString()}`);
 }
@@ -238,39 +234,101 @@ const tripEvent = ({ trip }: TripDetail) => ({
   status: trip.status,
 });
 
+// A commute with its distance and time. Commutes created before routes were saved have none: it's worked out once
+// and kept.
+async function withRoute(commute: DriverCommute) {
+  const { distanceMeters, durationSeconds } = commute;
+  if (distanceMeters !== null && durationSeconds !== null) {
+    return { ...commute, distanceMeters, durationSeconds };
+  }
+  const route = await commuteRoute(commute);
+  await driverCommuteModel.saveRoute(commute, route);
+  return { ...commute, ...route };
+}
+
 export async function listAvailableTrips(req: Request, res: Response) {
   const riderId = riderOnly(req, "browse trips");
-  const query = req.validated.query as AvailableTripsQuery;
+  const { toLat, toLng, ...query } = req.validated.query as AvailableTripsQuery;
   const now = new Date();
 
   const settings = await settingModel.getValues([
     "trips.bookingWindowDays",
     "trips.availabilityRadiusKm",
+    "trips.routeToleranceKm",
   ]);
   assertBookableDate(query.date, settings["trips.bookingWindowDays"], now);
 
   // From the date given (today by default) to the end of the booking window.
-  const { items, totalItems } = await tripModel.listAvailable({
+  const search = {
     ...query,
     until: addDays(today(now), settings["trips.bookingWindowDays"]),
-    radiusMeters: settings["trips.availabilityRadiusKm"] * 1000,
     excludeUserId: riderId,
     today: today(now),
     departsAfter: timeOfDay(now),
-  });
+  };
+  const message = "Available trips retrieved successfully";
 
-  sendSuccess(res, "Available trips retrieved successfully", paginated(items, totalItems, query));
-}
-
-export async function requestTrip(req: Request, res: Response) {
-  const riderId = riderOnly(req, "request trips");
-  const input = req.validated.body as CreateTripInput;
-  const paysDirectly = input.paymentMethod !== "wallet";
-
-  if (!(await riderProfileModel.findById(riderId))) {
-    throw AppError.badRequest("Create your rider profile before requesting trips");
+  if (toLat === undefined || toLng === undefined) {
+    const { items, totalItems } = await tripModel.listAvailable({
+      ...search,
+      radiusMeters: settings["trips.availabilityRadiusKm"] * 1000,
+    });
+    const withoutRide = items.map((item) => ({ ...item, ride: null }));
+    sendSuccess(res, message, paginated(withoutRide, totalItems, query));
+    return;
   }
 
+  const rides = await ridesBetween(
+    search,
+    { lat: query.lat, lng: query.lng },
+    { lat: toLat, lng: toLng },
+    settings["trips.routeToleranceKm"],
+  );
+  const from = (query.page - 1) * query.limit;
+  sendSuccess(res, message, paginated(rides.slice(from, from + query.limit), rides.length, query));
+}
+
+// The runs whose road passes both places in the right order, each with the rider's part of it: earliest date first,
+// then earliest pickup, then least walking.
+async function ridesBetween(
+  search: Parameters<typeof tripModel.listCovering>[0],
+  pickup: Point,
+  dropoff: Point,
+  toleranceKm: number,
+) {
+  const [runs, fareSettings] = await Promise.all([
+    tripModel.listCovering(search, [pickup, dropoff], toleranceKm * 1000),
+    getFareSettings(),
+  ]);
+  // A commute has a run on each date it's offered, all on the same road: match it once.
+  const matches = new Map<string, ReturnType<typeof matchStops>>();
+  const rides = runs.flatMap(({ departureTime, ...run }) => {
+    // Its route is worked out at its next booking, or by the hourly refresh.
+    const { distanceMeters, durationSeconds } = run;
+    if (distanceMeters === null || durationSeconds === null) return [];
+    const commute = { ...run, departureTime, distanceMeters, durationSeconds };
+    const stops = matches.get(run.commuteId) ?? matchStops(commute, pickup, dropoff, toleranceKm);
+    matches.set(run.commuteId, stops);
+    if ("refusal" in stops) return [];
+    return [{ ...run, ride: rideView(planRide(commute, run.tripDate, stops, fareSettings)) }];
+  });
+
+  const walk = ({ ride }: (typeof rides)[number]) =>
+    ride.pickup.walkMeters + ride.dropoff.walkMeters;
+  return rides.sort(
+    (a, b) =>
+      a.tripDate.localeCompare(b.tripDate) ||
+      a.ride.scheduledPickupAt.getTime() - b.ride.scheduledPickupAt.getTime() ||
+      walk(a) - walk(b) ||
+      a.commuteId.localeCompare(b.commuteId),
+  );
+}
+
+const PLAN_SETTINGS = ["trips.bookingWindowDays", "trips.routeToleranceKm"] as const;
+
+// Everything about a ride that doesn't depend on the rider's wallet or other trips: that the commute takes bookings
+// and runs that day, that its road passes both places, and what the ride costs.
+async function planTrip(riderId: string, input: QuoteTripInput, now: Date) {
   const commute = await driverCommuteModel.findById(input.commuteId);
   if (!commute) {
     throw AppError.notFound(`Commute not found: ${input.commuteId}`);
@@ -292,62 +350,53 @@ export async function requestTrip(req: Request, res: Response) {
     throw AppError.badRequest("You can't book your own commute");
   }
 
-  const settings = await settingModel.getValues([
-    "trips.bookingWindowDays",
-    "trips.routeToleranceKm",
-    "trips.requestExpiryMinutes",
-    "trips.paymentExpiryMinutes",
+  const [settings, fareSettings] = await Promise.all([
+    settingModel.getValues(PLAN_SETTINGS),
+    getFareSettings(),
   ]);
   if (!commute.recurrenceDays.includes(isoWeekday(input.tripDate))) {
     throw AppError.badRequest(`This commute doesn't run on ${input.tripDate}`);
   }
-  const now = new Date();
   assertBookableDate(input.tripDate, settings["trips.bookingWindowDays"], now);
 
-  const start = { lat: commute.startLat, lng: commute.startLng };
-  const end = { lat: commute.endLat, lng: commute.endLng };
-  const toleranceKm = settings["trips.routeToleranceKm"];
-  for (const [label, point] of [
-    ["Pickup", input.pickup],
-    ["Drop-off", input.dropoff],
-  ] as const) {
-    if (distanceToSegmentMeters(point, start, end) > toleranceKm * 1000) {
-      throw AppError.badRequest(`${label} is more than ${toleranceKm} km from the commute's route`);
-    }
+  const routed = await withRoute(commute);
+  const stops = matchStops(routed, input.pickup, input.dropoff, settings["trips.routeToleranceKm"]);
+  if ("refusal" in stops) {
+    throw AppError.badRequest(stops.refusal);
   }
-  // Rounded to what the database stores, which requires pickup strictly before drop-off.
-  const pickupProgress = toProgress(progressAlong(input.pickup, start, end));
-  const dropoffProgress = toProgress(progressAlong(input.dropoff, start, end));
-  if (pickupProgress >= dropoffProgress) {
-    throw AppError.badRequest(
-      "Drop-off must come after pickup in the commute's direction of travel",
-    );
-  }
-
-  // Commutes created before routes were stored have none: work it out once and keep it.
-  let commuteSeconds = commute.durationSeconds;
-  if (commuteSeconds === null) {
-    const route = await commuteRoute(commute);
-    await driverCommuteModel.updateById(commute.id, route);
-    commuteSeconds = route.durationSeconds;
-  }
-  const leaves = departureAt(input.tripDate, commute.departureTime).getTime();
-  const at = (progress: number) => new Date(leaves + Math.round(progress * commuteSeconds) * 1000);
-  const scheduledPickupAt = at(pickupProgress);
-  const scheduledDropoffAt = at(dropoffProgress);
-  if (scheduledPickupAt <= now) {
+  const plan = planRide(routed, input.tripDate, stops, fareSettings);
+  if (plan.scheduledPickupAt <= now) {
     throw AppError.badRequest("This trip's pickup time has already passed");
   }
-
-  const [leg, fareSettings] = await Promise.all([
-    getRoute(input.pickup, input.dropoff),
-    getFareSettings(),
-  ]);
-  const fareBreakdown = calculateFare(leg, fareSettings);
   // Only possible with every fare and fee setting at zero; a hold must be for a positive amount.
-  if (!(fareBreakdown.total > 0)) {
+  if (!(plan.fareBreakdown.total > 0)) {
     throw AppError.serviceUnavailable("Fares are not configured");
   }
+  return { commute, driverProfile, plan };
+}
+
+export async function quoteTrip(req: Request, res: Response) {
+  const riderId = riderOnly(req, "ask for a price");
+  const { plan } = await planTrip(riderId, req.validated.body as QuoteTripInput, new Date());
+
+  sendSuccess(res, "Trip priced successfully", rideView(plan));
+}
+
+export async function requestTrip(req: Request, res: Response) {
+  const riderId = riderOnly(req, "request trips");
+  const input = req.validated.body as CreateTripInput;
+  const paysDirectly = input.paymentMethod !== "wallet";
+
+  if (!(await riderProfileModel.findById(riderId))) {
+    throw AppError.badRequest("Create your rider profile before requesting trips");
+  }
+
+  const now = new Date();
+  const [{ commute, driverProfile, plan }, settings] = await Promise.all([
+    planTrip(riderId, input, now),
+    settingModel.getValues(["trips.requestExpiryMinutes", "trips.paymentExpiryMinutes"]),
+  ]);
+  const { pickup, dropoff, scheduledPickupAt, scheduledDropoffAt, fareBreakdown } = plan;
 
   // Settled first: a stale trip's hold, once released, counts toward the balance.
   await tripModel.settleStale({ riderUserId: riderId });
@@ -377,7 +426,7 @@ export async function requestTrip(req: Request, res: Response) {
   const minutes =
     settings[paysDirectly ? "trips.paymentExpiryMinutes" : "trips.requestExpiryMinutes"];
   const expiresAt = new Date(
-    Math.min(now.getTime() + minutes * 60_000, scheduledPickupAt.getTime()),
+    Math.min(now.getTime() + minutes * constants.time.MINUTE_MS, scheduledPickupAt.getTime()),
   );
   const created = await tripModel.createTrip(
     {
@@ -386,15 +435,15 @@ export async function requestTrip(req: Request, res: Response) {
       driverUserId: commute.userId,
       tripDate: input.tripDate,
       pickupAddress: input.pickup.address,
-      pickupLat: input.pickup.lat,
-      pickupLng: input.pickup.lng,
+      pickupLat: pickup.lat,
+      pickupLng: pickup.lng,
       dropoffAddress: input.dropoff.address,
-      dropoffLat: input.dropoff.lat,
-      dropoffLng: input.dropoff.lng,
-      pickupProgress,
-      dropoffProgress,
-      distanceMeters: leg.distanceMeters,
-      durationSeconds: leg.durationSeconds,
+      dropoffLat: dropoff.lat,
+      dropoffLng: dropoff.lng,
+      pickupProgress: pickup.progress,
+      dropoffProgress: dropoff.progress,
+      distanceMeters: plan.distanceMeters,
+      durationSeconds: plan.durationSeconds,
       scheduledPickupAt,
       scheduledDropoffAt,
       expiresAt,
@@ -441,11 +490,11 @@ function announceRequest(detail: TripDetail) {
   void sendTripEmail(detail.trip.driverUserId, "requested", detail.trip);
 }
 
-// Called once a direct payment is settled, by the rider's app checking it or by the gateway's webhook (no signed-in
+// Called once a direct payment is settled, by the rider's app checking it, the gateway's webhook or a background job (no signed-in
 // user, but it's the rider's money); and when unpaid trips are cancelled under a rider. The driver first hears of a
 // trip here, and never of a cancelled one.
 export async function announcePaidTrips(
-  req: Request,
+  source: ActivitySource,
   { confirmed, cancelled }: { confirmed: Trip[]; cancelled: Trip[] },
 ) {
   for (const { id } of [...confirmed, ...cancelled]) {
@@ -465,9 +514,9 @@ export async function announcePaidTrips(
       void notifyTrip(trip.riderUserId, "cancelled", trip);
       void sendTripEmail(trip.riderUserId, "cancelled", trip, "system");
     }
-    logActivity(req, {
+    logActivity(source, {
       ...TRIP_ACTIVITY,
-      actorId: req.auth?.id ?? trip.riderUserId,
+      actorId: ("auth" in source && source.auth?.id) || trip.riderUserId,
       action: wentAhead ? "trip.paid" : "trip.cancel",
       description: wentAhead
         ? "Paid for a trip"
@@ -676,7 +725,9 @@ export async function shareTripLocation(req: Request, res: Response) {
     throw AppError.conflict(`Can't share your location for a trip that is ${trip.status}`);
   }
   const earlyMinutes = await settingModel.getValue("trips.boardingEarlyMinutes");
-  const opens = new Date(trip.scheduledPickupAt.getTime() - earlyMinutes * 60_000);
+  const opens = new Date(
+    trip.scheduledPickupAt.getTime() - earlyMinutes * constants.time.MINUTE_MS,
+  );
   if (new Date() < opens) {
     throw AppError.conflict(`You can share your location from ${opens.toISOString()}`);
   }
@@ -799,7 +850,9 @@ export async function reportNoShow(req: Request, res: Response) {
   const before = await findTripForDriver(req, id, "report a no-show for");
   if (before.trip.status === "accepted") {
     const lateMinutes = await settingModel.getValue("trips.boardingLateMinutes");
-    const opens = new Date(before.trip.scheduledPickupAt.getTime() + lateMinutes * 60_000);
+    const opens = new Date(
+      before.trip.scheduledPickupAt.getTime() + lateMinutes * constants.time.MINUTE_MS,
+    );
     if (new Date() < opens) {
       throw AppError.conflict(`You can report a no-show from ${opens.toISOString()}`);
     }

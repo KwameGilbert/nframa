@@ -8,7 +8,7 @@ const INBOX_TYPES = (Object.keys(NOTIFICATION_TYPES) as NotificationType[]).filt
 
 const typeSchema = z.enum(INBOX_TYPES).meta({
   description:
-    "What it is about, e.g. trip.accepted, trip.cancelled, sos.statusChanged, report.statusChanged, wallet.topUp, account.passwordChanged. Only types that are kept in the inbox: push-only ones (trip.driverArrived, sos.deskAlert, report.deskUrgent) never are. Apps route a tap by type and the ids in data",
+    "What it is about, e.g. trip.accepted, trip.cancelled, report.statusChanged, wallet.topUp, account.passwordChanged. Only types that are kept in the inbox: push-only ones (trip.driverArrived, report.deskUrgent) never are. Apps route a tap by type and the ids in data",
   example: "trip.accepted",
 });
 

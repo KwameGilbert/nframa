@@ -4,6 +4,7 @@ import db from "../database/knex.js";
 import { AppError } from "../utils/AppError.js";
 import { transition } from "../utils/transition.js";
 import { BaseModel } from "./BaseModel.js";
+import { stuckMoneyCheckModel } from "./stuckMoneyCheck.model.js";
 import { walletModel } from "./wallet.model.js";
 import type { ListPayoutsQuery, PayoutStatus } from "../schemas/payout.schema.js";
 
@@ -252,9 +253,15 @@ class PayoutModel extends BaseModel<Payout> {
   }
 
   // Handed to a gateway before `before`, with no result yet. Oldest first.
-  async listUnsettled(before: Date): Promise<Payout[]> {
+  async listUnsettled(
+    before: Date,
+    { userId, notStuckChecked }: { userId?: string; notStuckChecked?: boolean } = {},
+  ): Promise<Payout[]> {
     const rows: Payout[] = await this.table
-      .where({ status: "approved" })
+      .where({ status: "approved", ...(userId && { userId }) })
+      .modify((query) => {
+        if (notStuckChecked) query.whereRaw(stuckMoneyCheckModel.notChecked("payouts"));
+      })
       .whereNotNull("providerReference")
       .where("decidedAt", "<", before)
       .orderBy("decidedAt");

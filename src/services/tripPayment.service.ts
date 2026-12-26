@@ -1,12 +1,14 @@
+import { constants } from "../config/constants/index.js";
 import { driverProfileModel } from "../models/driverProfile.model.js";
 import { settingModel } from "../models/setting.model.js";
 import { paidTripIds, transactionModel, type Transaction } from "../models/transaction.model.js";
 import { tripModel, type Trip } from "../models/trip.model.js";
 import { userModel } from "../models/user.model.js";
+import type { PaymentWay } from "../schemas/payment.schema.js";
 import { AppError } from "../utils/AppError.js";
 import { newReference } from "../utils/code.js";
 import { roundMoney, toPesewas } from "../utils/money.js";
-import { activePaymentProvider, type StartedPayment } from "./payment.service.js";
+import { providerForPaying, type StartedPayment } from "./payment.service.js";
 import { confirmTopUp, type TopUpOutcome } from "./wallet.service.js";
 
 // Paying for trips directly, without topping up first. The payment is a top-up tied to its trips: once the gateway
@@ -14,12 +16,13 @@ import { confirmTopUp, type TopUpOutcome } from "./wallet.service.js";
 // (charge at boarding, release on cancel) works exactly as for a wallet trip, and a refund is simply the money
 // staying in the wallet.
 
-// Starts one payment, on the gateway's page, for all the given unpaid trips.
+// Starts one payment for all the given unpaid trips.
 export async function startTripPayment(
   riderUserId: string,
   tripIds: string[],
+  method: PaymentWay,
 ): Promise<{ transaction: Transaction; checkout: StartedPayment }> {
-  const { name, provider } = activePaymentProvider();
+  const { name, provider } = providerForPaying(method);
   const [expiryMinutes, user] = await Promise.all([
     settingModel.getValue("trips.paymentExpiryMinutes"),
     userModel.findById(riderUserId),
@@ -28,7 +31,7 @@ export async function startTripPayment(
   const trips = await tripModel.startPaying(
     riderUserId,
     tripIds,
-    new Date(Date.now() + expiryMinutes * 60_000),
+    new Date(Date.now() + expiryMinutes * constants.time.MINUTE_MS),
   );
   // Summed in pesewas, so a long list can't drift by a float rounding.
   const amountPesewas = trips.reduce((sum, trip) => sum + toPesewas(trip.totalAmount), 0);
@@ -47,6 +50,7 @@ export async function startTripPayment(
       amountPesewas,
       payer: { userId: riderUserId, email: user?.email ?? null },
       metadata: { userId: riderUserId, transactionId: transaction.id },
+      method,
     });
     return { transaction, checkout };
   } catch (err) {

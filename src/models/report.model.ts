@@ -1,3 +1,4 @@
+import { constants } from "../config/constants/index.js";
 import db from "../database/knex.js";
 import { AppError } from "../utils/AppError.js";
 import { BaseModel } from "./BaseModel.js";
@@ -156,7 +157,7 @@ class ReportModel extends BaseModel<TripReport> {
             q.where(
               "tripReports.createdAt",
               "<",
-              new Date(new Date(`${to}T00:00:00Z`).getTime() + 86_400_000),
+              new Date(new Date(`${to}T00:00:00Z`).getTime() + constants.time.DAY_MS),
             );
           }
         });

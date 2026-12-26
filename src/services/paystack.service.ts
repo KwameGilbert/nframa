@@ -1,8 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { findBank } from "../config/banks.js";
+import { constants } from "../config/constants/index.js";
 import { createLogger } from "../config/logger.js";
 import { paystackEventSchema } from "../schemas/wallet.schema.js";
 import { AppError } from "../utils/AppError.js";
-import { CURRENCY } from "../utils/money.js";
 import type {
   PaymentCheck,
   PaymentProvider,
@@ -12,9 +13,6 @@ import type {
   StartTransferInput,
   TransferCheck,
 } from "./payment.service.js";
-
-const BASE_URL = "https://api.paystack.co";
-const TIMEOUT_MS = 10_000;
 
 const logger = createLogger("app");
 
@@ -44,10 +42,10 @@ function secretKey(): string {
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${BASE_URL}${path}`, {
+  const res = await fetch(`${constants.providers.PAYSTACK.BASE_URL}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${secretKey()}`, "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(constants.providers.PAYSTACK.TIMEOUT_MS),
   });
   const body = (await res.json().catch(() => null)) as PaystackResponse<T> | null;
   if (!res.ok || !body?.status || !body.data) {
@@ -72,7 +70,7 @@ async function startPayment(input: StartPaymentInput): Promise<StartedPayment> {
       body: JSON.stringify({
         email: payerEmail(input.payer),
         amount: input.amountPesewas,
-        currency: CURRENCY,
+        currency: constants.payments.CURRENCY,
         reference: input.reference,
         callback_url: process.env.PAYSTACK_CALLBACK_URL || undefined,
         metadata: input.metadata,
@@ -87,6 +85,9 @@ const CHECK_STATUSES: Record<string, PaymentCheck["status"]> = {
   success: "success",
   reversed: "reversed",
   failed: "declined",
+  abandoned: "abandoned",
+  // Waiting for the payer to do something, such as enter a code.
+  ongoing: "abandoned",
 };
 
 async function checkPayment(reference: string): Promise<PaymentCheck> {
@@ -100,8 +101,6 @@ async function checkPayment(reference: string): Promise<PaymentCheck> {
   };
 }
 
-const NETWORK_CODES: Record<string, string> = { mtn: "MTN", vodafone: "VOD", airteltigo: "ATL" };
-
 // Paystack takes Ghana numbers in local form (0541234567) and calls Ghana's bank accounts "ghipss".
 function recipientBody({ type, name, details }: StartTransferInput["recipient"]) {
   const account =
@@ -109,10 +108,14 @@ function recipientBody({ type, name, details }: StartTransferInput["recipient"])
       ? {
           type,
           account_number: String(details.phoneNumber).replace(/^\+233/, "0"),
-          bank_code: NETWORK_CODES[String(details.network)],
+          bank_code: constants.providers.PAYSTACK_NETWORK_CODES[String(details.network)],
         }
-      : { type: "ghipss", account_number: details.accountNumber, bank_code: details.bankCode };
-  return { ...account, name, currency: CURRENCY };
+      : {
+          type: "ghipss",
+          account_number: details.accountNumber,
+          bank_code: findBank(details)?.codes.paystack,
+        };
+  return { ...account, name, currency: constants.payments.CURRENCY };
 }
 
 // pending, otp, received and anything new are still open.
@@ -141,6 +144,11 @@ async function checkTransfer(reference: string): Promise<TransferCheck> {
 }
 
 async function startTransfer(input: StartTransferInput): Promise<TransferCheck> {
+  const { type, details } = input.recipient;
+  if (type === "bank_account" && !findBank(details)?.codes.paystack) {
+    return { status: "failed", reason: "Paystack can't pay this bank" };
+  }
+
   let recipient: string;
   try {
     const data = await call<{ recipient_code: string }>("/transferrecipient", {
@@ -159,7 +167,7 @@ async function startTransfer(input: StartTransferInput): Promise<TransferCheck> 
       body: JSON.stringify({
         source: "balance",
         amount: input.amountPesewas,
-        currency: CURRENCY,
+        currency: constants.payments.CURRENCY,
         recipient,
         reference: input.reference,
         reason: input.reason,
@@ -202,6 +210,14 @@ function readWebhook({ rawBody, headers, body }: PaymentWebhook): string | undef
 
 export const paystackProvider: PaymentProvider = {
   label: "Paystack",
+  options: [
+    {
+      method: "page",
+      title: "Mobile money or card",
+      description: "Pay on Paystack's secure page",
+      fields: [],
+    },
+  ],
   assertConfigured: () => void secretKey(),
   startPayment,
   checkPayment,
