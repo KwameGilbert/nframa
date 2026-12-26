@@ -1,10 +1,10 @@
 import type { Request } from "express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
+import { constants } from "../config/constants/index.js";
 import { AppError } from "../utils/AppError.js";
 
 // Counters live in memory: they reset on restart and aren't shared between instances —
 // move to a shared store (e.g. Redis) before running more than one instance.
-const WINDOW_MS = 15 * 60 * 1000;
 
 type KeyFn = (req: Request) => string | undefined;
 
@@ -28,7 +28,7 @@ const byUser: KeyFn = (req) => req.auth?.id;
 
 function limitBy(key: KeyFn, limit: number, { failuresOnly = false } = {}) {
   return rateLimit({
-    windowMs: WINDOW_MS,
+    windowMs: constants.rateLimits.WINDOW_MS,
     limit,
     skipSuccessfulRequests: failuresOnly,
     standardHeaders: "draft-8",
@@ -45,6 +45,8 @@ function limitBy(key: KeyFn, limit: number, { failuresOnly = false } = {}) {
 // users behind one IP (CGNAT); the per-account limits below are what actually stop code/password guessing.
 export const authIpLimit = limitBy(byIp, 100);
 export const refreshIpLimit = limitBy(byIp, 300);
+// Every check runs a query. Probes and monitors ask about once a minute or less, so only a flood reaches this.
+export const healthIpLimit = limitBy(byIp, 1000);
 
 // Only failed attempts count, so normal use never hits these.
 export const loginLimit = limitBy(byIdentifier, 10, { failuresOnly: true });
@@ -63,10 +65,14 @@ export const tripPaymentCheckLimit = limitBy(byUser, 200);
 export const otpSendLimit = limitBy(byIdentifier, 5);
 export const passwordForgotLimit = limitBy(byIdentifier, 5);
 
-// Per account. Every trip request counts: each one asks Google for the rider's route. Browsing and listing
-// only read the database, so their limit is just a flood guard.
+// Per account. Every trip request counts: each one reaches a driver. Browsing and listing only read the
+// database, so their limit is just a flood guard.
 export const tripRequestLimit = limitBy(byUser, 30);
 export const tripBrowseLimit = limitBy(byUser, 300);
+// Per IP, checked before the token is, like payoutIpLimit.
+export const tripQuoteIpLimit = limitBy(byIp, 1000);
+// Per account. The app asks for a price each time the rider moves a stop on the map; it only reads the database.
+export const tripQuoteLimit = limitBy(byUser, 300);
 // Drivers answering requests and reading their manifests: a flood guard, well above a busy morning's use.
 export const tripActionLimit = limitBy(byUser, 120);
 // Riders' apps share their location every few seconds while waiting on the day of a trip.

@@ -21,7 +21,8 @@ export interface Activity {
   redact?: string[];
 }
 
-const SENSITIVE_KEY = /password|token|secret|otp|hash|storageKey/i;
+// routeLine because Google's terms don't allow its coordinates to be kept (and it's long).
+const SENSITIVE_KEY = /password|token|secret|otp|hash|storageKey|routeLine/i;
 const REDACTED = "[REDACTED]";
 const IGNORED_FIELDS = new Set(["updatedAt"]);
 

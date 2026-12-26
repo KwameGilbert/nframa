@@ -36,7 +36,7 @@ registry.registerPath({
   tags: ["Admin - Emergency Contacts", "Driver - Emergency Contacts", "Rider - Emergency Contacts"],
   summary: "Add an emergency contact (for yourself, or anyone with users: create)",
   description:
-    "Saves a person to reach if the user raises an SOS alert. name is 1 to 100 characters, phoneCountryCode is the calling code with its + (such as +233), phoneNumber is 9 to 15 characters without the country code, and relationship is free text of 1 to 50 characters (such as Sister); name, phoneNumber and relationship are trimmed. The contact is for the caller unless userId is set; setting it to someone else needs users: create (403) and must be an existing user (400). The number is not verified and nothing is sent to the contact, there is no limit on how many contacts a user can add, and duplicates are not rejected. When an SOS alert is raised (POST /safety/sos), the user's contacts at that moment are copied onto the alert for the safety desk, so adding, editing or removing a contact later doesn't change an alert that already exists. Returns the new contact and is recorded in the audit trail.",
+    "Saves a person to reach in an emergency. name is 1 to 100 characters, phoneCountryCode is the calling code with its + (such as +233), phoneNumber is 9 to 15 characters without the country code, and relationship is free text of 1 to 50 characters (such as Sister); name, phoneNumber and relationship are trimmed. The contact is for the caller unless userId is set; setting it to someone else needs users: create (403) and must be an existing user (400). The number is not verified and nothing is sent to the contact, there is no limit on how many contacts a user can add, and duplicates are not rejected. Returns the new contact and is recorded in the audit trail.",
   security: [{ bearerAuth: [] }],
   request: {
     body: {
@@ -78,7 +78,7 @@ registry.registerPath({
   tags: ["Admin - Emergency Contacts", "Driver - Emergency Contacts", "Rider - Emergency Contacts"],
   summary: "Update an emergency contact (its owner, or an admin with users: update)",
   description:
-    "Send only the fields to change, at least one of name, phoneCountryCode, phoneNumber and relationship, under the same limits as when adding (a body with none of these is a 400). The owner can't be changed: a userId in the body is ignored, so delete the contact and add it for the other user instead. The owner or an admin with users: update can edit; an id that doesn't exist answers 404 to every caller, while another user's contact answers 403. An SOS alert that was already raised keeps the contacts it was raised with. Returns the updated contact and is recorded in the audit trail with the before and after.",
+    "Send only the fields to change, at least one of name, phoneCountryCode, phoneNumber and relationship, under the same limits as when adding (a body with none of these is a 400). The owner can't be changed: a userId in the body is ignored, so delete the contact and add it for the other user instead. The owner or an admin with users: update can edit; an id that doesn't exist answers 404 to every caller, while another user's contact answers 403. Returns the updated contact and is recorded in the audit trail with the before and after.",
   security: [{ bearerAuth: [] }],
   request: {
     params: emergencyContactParamsSchema,
@@ -101,7 +101,7 @@ registry.registerPath({
   tags: ["Admin - Emergency Contacts", "Driver - Emergency Contacts", "Rider - Emergency Contacts"],
   summary: "Delete an emergency contact (its owner, or an admin with users: delete)",
   description:
-    "Removes the contact permanently, with no way to undo it. The owner or an admin with users: delete can delete; an id that doesn't exist answers 404 to every caller, while another user's contact answers 403. An SOS alert that was already raised keeps the contacts it was raised with. Returns no data and is recorded in the audit trail with the contact as it was.",
+    "Removes the contact permanently, with no way to undo it. The owner or an admin with users: delete can delete; an id that doesn't exist answers 404 to every caller, while another user's contact answers 403. Returns no data and is recorded in the audit trail with the contact as it was.",
   security: [{ bearerAuth: [] }],
   request: { params: emergencyContactParamsSchema },
   responses: {

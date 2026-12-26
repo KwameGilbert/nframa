@@ -1,8 +1,9 @@
+import { constants } from "../config/constants/index.js";
+import type { SosIncidentStatus } from "../config/constants/sos.js";
 import db from "../database/knex.js";
 import { BaseModel } from "./BaseModel.js";
 import type {
   ListSosIncidentsQuery,
-  SosIncidentStatus,
   TriggerSosInput,
   UpdateSosStatusInput,
 } from "../schemas/sosIncident.schema.js";
@@ -29,18 +30,6 @@ export interface SosIncidentWithUser extends SosIncident {
   userFullName: string | null;
   userPhone: string | null;
 }
-
-// In play: the person is still waiting for help. Only one of these per person (sosIncidents_one_active_per_user).
-const ACTIVE_STATUSES: SosIncidentStatus[] = ["triggered", "underReview", "servicesContacted"];
-// The person can still call it off. Once emergency services have been contacted only operations can close it.
-const USER_CANCELLABLE_STATUSES: SosIncidentStatus[] = ["triggered", "underReview"];
-// Operations moves an alert forward, never back: a status can be set from itself or any earlier one.
-const STATUS_ORDER: SosIncidentStatus[] = [
-  "triggered",
-  "underReview",
-  "servicesContacted",
-  "resolved",
-];
 
 const WITH_USER = [
   "sosIncidents.*",
@@ -80,7 +69,7 @@ class SosIncidentModel extends BaseModel<SosIncident> {
   async findActiveByUser(userId: string): Promise<SosIncident | undefined> {
     const row = await this.table
       .where({ userId })
-      .whereIn("status", ACTIVE_STATUSES)
+      .whereIn("status", constants.sos.ACTIVE_STATUSES)
       .orderBy("createdAt", "desc")
       .first();
 
@@ -125,7 +114,7 @@ class SosIncidentModel extends BaseModel<SosIncident> {
     const now = new Date();
     const [row] = await this.table
       .where({ id })
-      .whereIn("status", USER_CANCELLABLE_STATUSES)
+      .whereIn("status", constants.sos.USER_CANCELLABLE_STATUSES)
       .update({
         status: "cancelledByUser",
         // Keep what operations has already written unless the person gave a reason.
@@ -150,8 +139,10 @@ class SosIncidentModel extends BaseModel<SosIncident> {
     input: UpdateSosStatusInput,
   ): Promise<SosIncident | undefined> {
     const now = new Date();
-    const allowedFrom = ACTIVE_STATUSES.filter(
-      (status) => STATUS_ORDER.indexOf(status) <= STATUS_ORDER.indexOf(input.status),
+    const allowedFrom = constants.sos.ACTIVE_STATUSES.filter(
+      (status) =>
+        constants.sos.SOS_INCIDENT_STATUSES.indexOf(status) <=
+        constants.sos.SOS_INCIDENT_STATUSES.indexOf(input.status),
     );
     const changes: Record<string, unknown> = { status: input.status, updatedAt: now };
 
@@ -183,7 +174,7 @@ class SosIncidentModel extends BaseModel<SosIncident> {
     const now = new Date();
     const [row] = await this.table
       .where({ id })
-      .whereIn("status", ACTIVE_STATUSES)
+      .whereIn("status", constants.sos.ACTIVE_STATUSES)
       .update({
         status: "cancelledByAdmin",
         // Keep what operations already wrote unless they gave a reason now.

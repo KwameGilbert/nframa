@@ -1,4 +1,5 @@
 import db from "../../src/database/knex.js";
+import type { Point } from "../../src/services/geo.js";
 import { walletModel } from "../../src/models/wallet.model.js";
 import { tripModel, type Trip } from "../../src/models/trip.model.js";
 import { generateCode } from "../../src/utils/code.js";
@@ -207,4 +208,22 @@ export function requestTrip(
       dropoff: along(commute, 0.8, "Danquah Circle, Osu, Accra"),
       ...body,
     });
+}
+
+// A spot in northern Ghana, away from every other test's Accra and Kumasi commutes, so a search around it
+// finds only the commutes this test put there.
+export function remoteSpot(): Point {
+  return {
+    lat: Number((7 + Math.random() * 4).toFixed(6)),
+    lng: Number((-3 + Math.random() * 3.3).toFixed(6)),
+  };
+}
+
+export function northOf(point: Point, km: number): Point {
+  return { lat: Number((point.lat + km / 111.32).toFixed(6)), lng: point.lng };
+}
+
+export function eastOf(point: Point, km: number): Point {
+  const degrees = km / (111.32 * Math.cos((point.lat * Math.PI) / 180));
+  return { lat: point.lat, lng: Number((point.lng + degrees).toFixed(6)) };
 }

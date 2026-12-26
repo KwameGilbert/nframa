@@ -72,7 +72,8 @@ const RESOURCES: Record<string, { table?: string; module?: string }> = {
   "/admin/broadcasts": { table: "broadcasts", module: "broadcasts" },
   "/admin/driver": { module: "verification" },
   "/admin/overview": { module: "overview" },
-  "/admin/safety": { table: "sosIncidents", module: "sos" },
+  // SOS is off for now (plans/PARKED_FEATURES.md).
+  // "/admin/safety": { table: "sosIncidents", module: "sos" },
   "/admin/verification": { module: "verification" },
   "/commutes": { table: "driverCommutes", module: "commutes" },
   "/admin/payment-methods": { table: "paymentMethods", module: "users" },
@@ -98,7 +99,8 @@ const RESOURCES: Record<string, { table?: string; module?: string }> = {
   "/support": { table: "supportTickets" },
   "/rider": { table: "riderProfiles", module: "users" },
   "/roles": { table: "roles", module: "roles" },
-  "/safety": { table: "sosIncidents" },
+  // SOS is off for now (plans/PARKED_FEATURES.md).
+  // "/safety": { table: "sosIncidents" },
   "/settings": { table: "settings", module: "settings" },
   "/trip-payments": { table: "transactions" },
   "/trips": { module: "trips" },

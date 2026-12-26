@@ -98,7 +98,7 @@ describe("staff search", () => {
     expect(ids(await staffSearch(`${word} charges`))).toEqual([ticket.id]);
 
     // The stemmer turns a prefix ending in y into i ("kwxly" to "kwxli"), which alone would miss "kwxlyabc".
-    const yWord = `${word.slice(0, 4)}y${uniqueWord(5)}`;
+    const yWord = `${uniqueWord(4)}y${uniqueWord(5)}`;
     const other = await ticketOf();
     await seedMessage(other.id, { body: `About ${yWord}` });
     expect(ids(await staffSearch(yWord.slice(0, 5)))).toEqual([other.id]);

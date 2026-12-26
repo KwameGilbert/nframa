@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { constants } from "../config/constants/index.js";
 
 export const REPORT_CATEGORIES = [
   "physicalAssault",
@@ -39,8 +40,6 @@ export const REPORT_STATUSES = [
 
 export type ReportSeverity = (typeof REPORT_SEVERITIES)[number];
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
-
-export const MAX_REPORT_EVIDENCE = 5;
 
 const categorySchema = z.enum(REPORT_CATEGORIES).meta({
   description:
@@ -243,7 +242,7 @@ export const reportAdminListResponseSchema = z.object({
 export const createReportMultipartSchema = createReportSchema.extend({
   evidence: z
     .array(z.string().meta({ format: "binary" }))
-    .max(MAX_REPORT_EVIDENCE)
+    .max(constants.uploads.MAX_REPORT_EVIDENCE)
     .optional()
     .meta({
       description:

@@ -95,7 +95,8 @@ beforeAll(async () => {
   trip = await insertTrip(shared.commute, riderOnTrip.userId, accepted());
 });
 
-describe("Push notifications for SOS incidents", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("Push notifications for SOS incidents", () => {
   it("notifies the safety desk when an SOS alert is triggered", async () => {
     const rider = await newRider();
     vi.clearAllMocks();
@@ -297,7 +298,8 @@ describe("Push notifications for trip reports", () => {
   });
 });
 
-describe("Permission filtering for desk notifications", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("Permission filtering for desk notifications", () => {
   it("only sends desk alerts to admins with the appropriate permission", async () => {
     // This test verifies that notifyReportsDesk and notifySafetyDesk use the deliverToDesk
     // function which filters by permission. We can verify the admin setup works.
@@ -319,7 +321,8 @@ describe("Permission filtering for desk notifications", () => {
   });
 });
 
-describe("Sign-up scenario: ~5 sign-ups with various status transitions", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("Sign-up scenario: ~5 sign-ups with various status transitions", () => {
   it("handles a full SOS incident lifecycle from creation to resolution", async () => {
     const rider = await newRider();
     vi.clearAllMocks();

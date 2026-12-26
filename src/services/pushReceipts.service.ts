@@ -1,3 +1,4 @@
+import { constants } from "../config/constants/index.js";
 import { createLogger } from "../config/logger.js";
 import { fetchExpoReceipts, type ExpoReceiptResult } from "./expo.service.js";
 import db from "../database/knex.js";
@@ -11,7 +12,6 @@ export interface ExpoReceiptEntry {
 }
 
 const logger = createLogger("app");
-const RETENTION_DAYS = 7;
 
 // Queue receipt ids for polling: insert them into the pushReceipts table for the sweep to find later.
 // Uses ON CONFLICT DO NOTHING to skip duplicate receipt IDs silently.
@@ -92,9 +92,11 @@ export async function fetchAndProcessReceipts(): Promise<void> {
   }
 }
 
-// Remove receipts older than RETENTION_DAYS.
+// Remove receipts older than PUSH_RECEIPT_RETENTION_DAYS.
 async function cleanupOldReceipts(): Promise<void> {
-  const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const cutoff = new Date(
+    Date.now() - constants.messaging.PUSH_RECEIPT_RETENTION_DAYS * constants.time.DAY_MS,
+  );
   try {
     await db("pushReceipts").where("createdAt", "<", cutoff).delete();
   } catch (err) {
@@ -107,8 +109,8 @@ export function startPushReceiptSweep(): void {
   // Run the sweep immediately (fire-and-forget) to catch any pending receipts at startup.
   void fetchAndProcessReceipts();
 
-  // Then run every 60 seconds.
+  // Then run every minute.
   setInterval(() => {
     void fetchAndProcessReceipts();
-  }, 60_000);
+  }, constants.schedules.CHECK_PUSH_RECEIPTS_EVERY_MS);
 }

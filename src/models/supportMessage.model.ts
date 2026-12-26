@@ -1,4 +1,5 @@
 import type { Knex } from "knex";
+import { constants } from "../config/constants/index.js";
 import db from "../database/knex.js";
 import type { StoredAttachment } from "../services/storage.service.js";
 
@@ -135,7 +136,8 @@ export const supportMessageModel = {
       if (message.deletedAt) return { ok: false, reason: "deleted" };
       const own = message.senderUserId === actor.userId && message.senderSide === actor.side;
       const fresh =
-        Date.now() - new Date(message.createdAt).getTime() <= actor.windowMinutes * 60_000;
+        Date.now() - new Date(message.createdAt).getTime() <=
+        actor.windowMinutes * constants.time.MINUTE_MS;
       if (!actor.canModerate) {
         if (!own) return { ok: false, reason: "notYours" };
         if (!fresh) return { ok: false, reason: "window" };

@@ -1,5 +1,6 @@
+import { constants } from "../config/constants/index.js";
 import { settingModel } from "../models/setting.model.js";
-import { CURRENCY, roundMoney } from "../utils/money.js";
+import { roundMoney } from "../utils/money.js";
 import type { TripSettingKey, TripSettingValue } from "../config/tripSettings.js";
 
 const FARE_SETTING_KEYS = [
@@ -39,7 +40,7 @@ export function calculateFare(leg: FareLeg, s: FareSettings) {
   const bookingFee = roundMoney(fee(s["fees.bookingFeeType"], s["fees.bookingFeeValue"], fare));
 
   return {
-    currency: CURRENCY,
+    currency: constants.payments.CURRENCY,
     base: roundMoney(base),
     distance: roundMoney(distance),
     time: roundMoney(time),
@@ -62,7 +63,10 @@ export function calculateWait(
 ) {
   if (!times.arrivedAt) return { waitMinutes: 0, waitCharge: 0 };
   const start = Math.max(times.scheduledPickupAt.getTime(), times.arrivedAt.getTime());
-  const waitMinutes = Math.max(0, Math.floor((times.boardedAt.getTime() - start) / 60_000));
+  const waitMinutes = Math.max(
+    0,
+    Math.floor((times.boardedAt.getTime() - start) / constants.time.MINUTE_MS),
+  );
   const billable = Math.max(0, waitMinutes - s["fares.waitGraceMinutes"]);
   return { waitMinutes, waitCharge: roundMoney(billable * s["fares.waitPerMinuteRate"]) };
 }

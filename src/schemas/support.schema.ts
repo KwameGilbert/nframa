@@ -1,16 +1,7 @@
 import { z } from "zod";
+import { constants } from "../config/constants/index.js";
 import { MAX_ATTACHMENTS } from "../config/supportAttachments.js";
 import { SUPPORT_PRIORITIES } from "./supportCategory.schema.js";
-
-export const SUPPORT_STATUSES = [
-  "open",
-  "inProgress",
-  "awaitingUser",
-  "resolved",
-  "closed",
-] as const;
-export type SupportStatus = (typeof SUPPORT_STATUSES)[number];
-export const ACTIVE_SUPPORT_STATUSES: SupportStatus[] = ["open", "inProgress", "awaitingUser"];
 
 // A query param that may be sent once or repeated (?status=open&status=resolved), always read as a list.
 export function oneOrMany<T extends z.ZodType>(item: T) {
@@ -19,7 +10,7 @@ export function oneOrMany<T extends z.ZodType>(item: T) {
     .transform((value) => [value].flat() as z.output<T>[]);
 }
 
-export const supportStatusSchema = z.enum(SUPPORT_STATUSES).meta({
+export const supportStatusSchema = z.enum(constants.support.SUPPORT_STATUSES).meta({
   description:
     "open: waiting for an agent. inProgress: an agent has it. awaitingUser: support replied and waits for you. resolved: done, but a reply within the reopen window reopens it. closed: final; open a new ticket instead",
   example: "open",
@@ -78,7 +69,7 @@ const searchSchema = z.string().trim().min(2).max(200).optional().meta({
 });
 
 export const listMyTicketsQuerySchema = z.object({
-  status: oneOrMany(z.enum(SUPPORT_STATUSES))
+  status: oneOrMany(z.enum(constants.support.SUPPORT_STATUSES))
     .optional()
     .meta({ description: "Only tickets in these statuses; repeat the parameter for several" }),
   tripId: z.uuid().optional().meta({ description: "Only tickets about this trip" }),
@@ -207,7 +198,7 @@ export const readResponseSchema = z.object({ lastReadSeq: z.number().int() });
 export const SUPPORT_SORTS = ["queue", "relevance", "newest", "oldest", "lastActivity"] as const;
 
 export const adminListTicketsQuerySchema = z.object({
-  status: oneOrMany(z.enum(SUPPORT_STATUSES)).optional(),
+  status: oneOrMany(z.enum(constants.support.SUPPORT_STATUSES)).optional(),
   priority: oneOrMany(z.enum(SUPPORT_PRIORITIES)).optional(),
   categoryId: oneOrMany(z.uuid()).optional(),
   rating: oneOrMany(z.coerce.number().int().min(1).max(5)).optional(),
@@ -246,7 +237,7 @@ export type AdminListTicketsQuery = z.infer<typeof adminListTicketsQuerySchema>;
 
 export const updateTicketSchema = z
   .object({
-    status: z.enum(SUPPORT_STATUSES),
+    status: z.enum(constants.support.SUPPORT_STATUSES),
     priority: z.enum(SUPPORT_PRIORITIES),
     categoryId: z.uuid(),
     subject: subjectSchema,

@@ -1,5 +1,6 @@
 import type { Socket } from "socket.io";
 import { z, ZodError } from "zod";
+import { constants } from "../config/constants/index.js";
 import { createLogger } from "../config/logger.js";
 import type { SocketData } from "../middlewares/socketAuthenticate.js";
 import { rolePermissionModel } from "../models/rolePermission.model.js";
@@ -55,12 +56,9 @@ const typingSchema = z.object({
   internal: z.boolean().optional(),
 });
 
-// Per account across all its sockets, like the HTTP limiters (which never see socket traffic).
-const LIMITS = { send: 120, read: 300 } as const;
-const WINDOW_MS = 15 * 60_000;
 const counters = new Map<string, { count: number; resetAt: number }>();
 
-function allow(userId: string, event: keyof typeof LIMITS) {
+function allow(userId: string, event: keyof typeof constants.rateLimits.SUPPORT_SOCKET_LIMITS) {
   const key = `${event}:${userId}`;
   const now = Date.now();
   if (counters.size > 10_000) {
@@ -68,10 +66,11 @@ function allow(userId: string, event: keyof typeof LIMITS) {
   }
   const entry = counters.get(key);
   if (!entry || entry.resetAt <= now) {
-    counters.set(key, { count: 1, resetAt: now + WINDOW_MS });
+    counters.set(key, { count: 1, resetAt: now + constants.rateLimits.WINDOW_MS });
     return;
   }
-  if (++entry.count > LIMITS[event]) throw new AppError("Too many requests, try again later", 429);
+  if (++entry.count > constants.rateLimits.SUPPORT_SOCKET_LIMITS[event])
+    throw new AppError("Too many requests, try again later", 429);
 }
 
 // Who is acting on which ticket, checked on every event: a role change or a recycled number applies at once.
@@ -122,8 +121,6 @@ function handle(socket: SupportSocket, run: (payload: unknown) => Promise<unknow
   };
 }
 
-const TYPING_THROTTLE_MS = 3_000;
-
 export function registerSupportSocket(socket: SupportSocket) {
   socket.on(
     "support:send",
@@ -172,7 +169,9 @@ export function registerSupportSocket(socket: SupportSocket) {
       const { ticketId, isTyping, internal = false } = parsed.data;
       const last = typingSince.get(ticketId);
       if (
-        isTyping ? last !== undefined && Date.now() - last < TYPING_THROTTLE_MS : last === undefined
+        isTyping
+          ? last !== undefined && Date.now() - last < constants.rateLimits.TYPING_THROTTLE_MS
+          : last === undefined
       )
         return;
 

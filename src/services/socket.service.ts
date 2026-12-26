@@ -65,7 +65,7 @@ export function emitToSupportDesk(event: string, payload?: unknown): void {
   emitToRoom(SUPPORT_DESK_ROOM, event, payload);
 }
 
-// Every account joins its own room; an active admin also joins the desk of each of sos, reports and support it
+// Every account joins its own room; an active admin also joins the desk of each of reports and support it
 // can read.
 export async function joinSocketRooms(socket: {
   data: SocketData;
@@ -76,9 +76,10 @@ export async function joinSocketRooms(socket: {
 
   if (userType === "admin") {
     const permissions = await rolePermissionModel.findForActiveAdmin(userId);
-    if (permissions.sos?.read) {
-      socket.join(SAFETY_DESK_ROOM);
-    }
+    // SOS is off for now (plans/PARKED_FEATURES.md).
+    // if (permissions.sos?.read) {
+    //   socket.join(SAFETY_DESK_ROOM);
+    // }
     if (permissions.reports?.read) {
       socket.join(REPORTS_DESK_ROOM);
     }

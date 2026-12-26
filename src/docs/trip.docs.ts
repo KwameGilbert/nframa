@@ -17,6 +17,8 @@ import {
   tripIdParamsSchema,
   tripListSchema,
   tripLocationSchema,
+  quoteTripSchema,
+  rideSchema,
 } from "../schemas/trip.schema.js";
 
 const unauthorized = errorResponse("Missing or invalid access token");
@@ -31,7 +33,7 @@ registry.registerPath({
   tags: ["Rider - Trips"],
   summary: "Find commutes to ride on a date and the days after it (riders)",
   description:
-    "Runs of commutes whose start is within the trips.availabilityRadiusKm setting of the rider's location, on every date from the given date (today by default; it can't be in the past or beyond the window) up to trips.bookingWindowDays ahead: active, running that weekday, with an approved and active driver who is online (taking bookings: an offline driver's commutes are left out for every date), not yet departed (for today), and with a seat left on that date. One item per commute and date (tripDate), earliest date first, then nearest start, then earliest departure. No fare per item: ask POST /fares/estimate with the pickup and drop-off.",
+    "Runs of commutes whose start is within the trips.availabilityRadiusKm setting of the rider's location, on every date from the given date (today by default; it can't be in the past or beyond the window) up to trips.bookingWindowDays ahead: active, running that weekday, with an approved and active driver who is online (taking bookings: an offline driver's commutes are left out for every date), not yet departed (for today), and with a seat left on that date. One item per commute and date (tripDate), earliest date first, then nearest start, then earliest departure.\n\nWith toLat and toLng (where the rider is going), lat and lng are where they get on and the radius doesn't apply: every run whose road passes within trips.routeToleranceKm of both places, in that order, is listed, wherever it starts. Each then has a ride: the spots on the road where the rider gets on and off (the driver never leaves the road) and the walk to each, the times, and what it costs. Those are sorted by date, then pickup time, then walking. Without a destination ride is null; ask POST /trips/quote for a price. routeLine is the driver's planned road, to draw on a map.",
   security: [{ bearerAuth: [] }],
   request: { query: availableTripsQuerySchema },
   responses: {
@@ -48,13 +50,43 @@ registry.registerPath({
 
 registry.registerPath({
   method: "post",
+  path: "/trips/quote",
+  tags: ["Rider - Trips"],
+  summary: "Price a ride before booking it (riders)",
+  description:
+    "What the rider's part of a run would be: where on the road they get on and off, how far they walk to each, the times and the price. For the map, when the rider moves a stop. Makes the same checks as POST /trips on the commute, the date and the two places, with the same messages, and gives the same price; it doesn't check the rider's wallet, other trips or free seats, and books nothing.",
+  security: [{ bearerAuth: [] }],
+  request: { body: { content: { "application/json": { schema: quoteTripSchema } } } },
+  responses: {
+    200: successResponse("Trip priced successfully", rideSchema),
+    400: errorResponse(
+      "Invalid body, own commute, wrong weekday, outside the booking window, off the route, wrong direction, or the pickup time has passed",
+      "Drop-off is 2.3 km from this driver's route. Choose a place within 0.5 km of it",
+    ),
+    401: unauthorized,
+    403: errorResponse("The caller isn't a rider", "Only riders can ask for a price"),
+    404: errorResponse("No commute has this id", `Commute not found: ${COMMUTE_ID}`),
+    409: errorResponse(
+      "The commute is paused, or its driver not approved or offline",
+      "This commute is not taking bookings",
+    ),
+    429: rateLimitedResponse,
+    503: errorResponse(
+      "Every fare and fee setting is zero, so there is nothing to charge",
+      "Fares are not configured",
+    ),
+  },
+});
+
+registry.registerPath({
+  method: "post",
   path: "/trips",
   tags: ["Rider - Trips"],
   summary: "Request a seat on a commute (riders)",
   description: [
-    "Checks, in order: the caller is a rider with a rider profile; the commute exists, is active and its driver approved and online (taking bookings); it isn't the caller's own; it runs on tripDate's weekday and tripDate is within the booking window; pickup and drop-off are each within trips.routeToleranceKm of the commute's start-to-end line, with pickup before drop-off in the direction of travel; the scheduled pickup (departure plus the share of the commute's driving time up to the pickup) is still ahead; the rider's available balance covers the total (only when paymentMethod is wallet); and the rider has no other trip overlapping in time.",
+    "Checks, in order: the caller is a rider with a rider profile; the commute exists, is active and its driver approved and online (taking bookings); it isn't the caller's own; it runs on tripDate's weekday and tripDate is within the booking window; pickup and drop-off are each within trips.routeToleranceKm of the road the commute follows (routeLine, or the straight line from start to end until the road is known), with pickup before drop-off in the direction of travel; the scheduled pickup (departure plus the share of the commute's driving time up to the pickup) is still ahead; the rider's available balance covers the total (only when paymentMethod is wallet); and the rider has no other trip overlapping in time.",
     "",
-    "The price is worked out from the driving route between pickup and drop-off (fare plus platform and booking fees; the driver earns the fare). If the driver accepts bookings automatically, the trip is accepted at once: a seat is taken and the total is held in the rider's wallet (not yet charged). Otherwise it is pending: no seat, no hold, and it expires after trips.requestExpiryMinutes (or at the pickup time, if sooner) unless the driver answers.",
+    "The trip's pickup and drop-off are saved as the closest spots on the road to the places sent, keeping the addresses sent: the rider walks to them. The price is for the rider's share of the driver's road (fare plus platform and booking fees; the driver earns the fare), the same as the search and POST /trips/quote give. If the driver accepts bookings automatically, the trip is accepted at once: a seat is taken and the total is held in the rider's wallet (not yet charged). Otherwise it is pending: no seat, no hold, and it expires after trips.requestExpiryMinutes (or at the pickup time, if sooner) unless the driver answers.",
     "",
     "With paymentMethod mobile_money, the trip instead starts awaiting_payment whatever the driver's setting: no seat, no hold, and the driver isn't told. Pay for it (or for several, such as a recurring ride's dates) with POST /trip-payments; once paid, the total is held and it becomes pending, or accepted at once when the driver accepts automatically. Unpaid, it expires after trips.paymentExpiryMinutes.",
     "",
@@ -66,7 +98,7 @@ registry.registerPath({
     201: successResponse("Trip requested successfully", tripDetailSchema),
     400: errorResponse(
       "Invalid body, no rider profile, own commute, wrong weekday, outside the booking window, off the route, wrong direction, or the pickup time has passed",
-      "Pickup is more than 1 km from the commute's route",
+      "Pickup is 2.3 km from this driver's route. Choose a place within 0.5 km of it",
     ),
     401: unauthorized,
     403: errorResponse("The caller isn't a rider", "Only riders can request trips"),

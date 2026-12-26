@@ -1,3 +1,4 @@
+import { constants } from "../config/constants/index.js";
 import { driverProfileModel } from "../models/driverProfile.model.js";
 import { settingModel } from "../models/setting.model.js";
 import { paidTripIds, transactionModel, type Transaction } from "../models/transaction.model.js";
@@ -28,7 +29,7 @@ export async function startTripPayment(
   const trips = await tripModel.startPaying(
     riderUserId,
     tripIds,
-    new Date(Date.now() + expiryMinutes * 60_000),
+    new Date(Date.now() + expiryMinutes * constants.time.MINUTE_MS),
   );
   // Summed in pesewas, so a long list can't drift by a float rounding.
   const amountPesewas = trips.reduce((sum, trip) => sum + toPesewas(trip.totalAmount), 0);

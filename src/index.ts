@@ -7,6 +7,7 @@ import { socketAuthenticate, type SocketData } from "./middlewares/socketAuthent
 import { initSocketService, joinSocketRooms } from "./services/socket.service.js";
 import { startPushReceiptSweep } from "./services/pushReceipts.service.js";
 import { startEarningsReleaseSweep } from "./services/earningsRelease.service.js";
+import { startCommuteRouteRefresh } from "./services/commuteRoutes.service.js";
 import {
   registerSupportSocket,
   type ClientToServerEvents,
@@ -42,7 +43,7 @@ io.use(socketAuthenticate);
 
 // Handle Socket.IO connections — every socket that reaches here has already been authenticated by
 // socketAuthenticate above, so socket.data is populated. Each account gets one room (see socket.service.ts's
-// emitToUser), and admins who can read sos also join the safety desk, joined here rather than in the middleware
+// emitToUser), and admins also join the desks they can read, joined here rather than in the middleware
 // so auth and room-membership stay separate concerns.
 io.on("connection", async (socket) => {
   const { userId, userType, role } = socket.data;
@@ -68,6 +69,9 @@ startPushReceiptSweep();
 
 // Release driver earnings and tips whose hold has ended (non-blocking).
 startEarningsReleaseSweep();
+
+// Fetch the roads commutes follow, where missing or old (non-blocking).
+startCommuteRouteRefresh();
 
 const PORT = Number(process.env.PORT) || 3000;
 

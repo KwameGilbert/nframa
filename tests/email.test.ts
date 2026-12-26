@@ -682,7 +682,8 @@ describe("review mails", () => {
   });
 });
 
-describe("safety mails", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("safety mails", () => {
   it("keeps the person informed from the alert to its resolution", async () => {
     const person = await signUpByPhone("rider");
     const email = await giveEmail(person.userId);
@@ -713,7 +714,8 @@ describe("safety mails", () => {
   });
 });
 
-describe("safety mails when staff cancel", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("safety mails when staff cancel", () => {
   it("tells the person their alert was cancelled, and that they can raise a new one", async () => {
     const person = await signUpByPhone("rider");
     const email = await giveEmail(person.userId);

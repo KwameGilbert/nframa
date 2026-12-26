@@ -755,11 +755,13 @@ A trip is one rider's seat on one date's run of a driver's commute. Riders find 
 **Riders only.**
 
 ```http
-GET /trips/available?lat=5.6224&lng=-0.1737&date=2026-10-01&page=1&limit=20
+GET /trips/available?lat=5.6051&lng=-0.1757&toLat=5.5635&toLng=-0.1806&date=2026-10-01&page=1&limit=20
 Authorization: Bearer <accessToken>
 ```
 
-Returns commutes whose start is within `trips.availabilityRadiusKm` (default 5 km) of `lat`/`lng`, running on `date`'s weekday, with an approved driver, a seat left, and (for today) not yet departed. `date` must be from today to `trips.bookingWindowDays` (default 7) ahead, or you get `400`. Nearest start first.
+`lat`/`lng` is where the rider gets on and `toLat`/`toLng` where they are going (send both or neither). Returns every run, from `date` to the end of the booking window, whose **road** passes within `trips.routeToleranceKm` of both places in that order, wherever the driver starts, with an approved and online driver, a seat left, and (for today) not yet departed. Earliest date first, then earliest pickup, then least walking. `date` must be from today to `trips.bookingWindowDays` (default 7) ahead, or you get `400`.
+
+Without `toLat`/`toLng` it lists the runs **starting** within `trips.availabilityRadiusKm` (default 5 km) of `lat`/`lng`, nearest start first, with `ride: null`. Use it to show drivers near a rider when none passes both places.
 
 **Response (200):**
 
@@ -783,7 +785,18 @@ Returns commutes whose start is within `trips.availabilityRadiusKm` (default 5 k
         "seatsLeft": 2,
         "distanceToStartMeters": 850,
         "distanceMeters": 9620,
-        "durationSeconds": 962
+        "durationSeconds": 962,
+        "routeLine": "yqyh@bnia@...",
+        "ride": {
+          "pickup": { "lat": 5.605212, "lng": -0.17569, "walkMeters": 180 },
+          "dropoff": { "lat": 5.563498, "lng": -0.180611, "walkMeters": 0 },
+          "scheduledPickupAt": "2026-10-01T07:34:00.000Z",
+          "scheduledDropoffAt": "2026-10-01T07:43:20.000Z",
+          "distanceMeters": 5600,
+          "durationSeconds": 560,
+          "totalAmount": 23.55,
+          "fareBreakdown": { "fare": 20.5, "platformFee": 2.05, "bookingFee": 1, "total": 23.55 }
+        }
       }
     ],
     "pagination": { "page": 1, "limit": 20, "totalItems": 1, "totalPages": 1 }
@@ -791,7 +804,27 @@ Returns commutes whose start is within `trips.availabilityRadiusKm` (default 5 k
 }
 ```
 
-No price per commute: once the rider picks a pickup and drop-off, call `POST /fares/estimate` with them.
+- `routeLine` is the road the driver plans to take, as a [Google encoded polyline](https://developers.google.com/maps/documentation/utilities/polylinealgorithm) (5 decimals). `null` until it's known: draw a straight line from start to end.
+- `ride` is the rider's part. The driver never leaves the road, so `pickup` and `dropoff` are the closest spots on it, and `walkMeters` is how far each is from the place asked for. `totalAmount` is what booking will charge.
+
+#### Move a Stop on the Map
+
+When the rider moves their pickup or drop-off, ask for the new price:
+
+```http
+POST /trips/quote
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+
+{
+  "commuteId": "3f2b8c1e-6d4a-4e9b-9a57-1c0d8e2f7b34",
+  "tripDate": "2026-10-01",
+  "pickup": { "address": "Airport Junction, Accra", "lat": 5.6051, "lng": -0.1757 },
+  "dropoff": { "address": "Danquah Circle, Osu, Accra", "lat": 5.5635, "lng": -0.1806 }
+}
+```
+
+**Response (200):** the same object as `ride` above. A place too far from the road, or in the wrong direction, answers `400` with a message to show the rider. It books nothing, and doesn't check the wallet or free seats.
 
 ### 2. Request a Seat
 
@@ -813,7 +846,7 @@ Content-Type: application/json
 
 `paymentMethod` is how the rider pays: `wallet` (the default) or `mobile_money`, which is paid when booking: see "Pay for a Trip by Mobile Money" below.
 
-The pickup and drop-off must each be within `trips.routeToleranceKm` (default 1 km) of the line from the commute's start to its end, with the pickup first in the direction of travel. The pickup time is worked out from the commute's departure (`scheduledPickupAt`); it must still be ahead. The price comes from the driving route between pickup and drop-off: `fare` (what the driver earns) plus `platformFee` and `bookingFee` makes `totalAmount`.
+The pickup and drop-off must each be within `trips.routeToleranceKm` (default 0.5 km) of the driver's road, with the pickup first in the direction of travel. The trip's `pickup` and `dropoff` come back as the closest spots on the road, with the addresses you sent: show the rider where to walk. The pickup time is worked out from the commute's departure (`scheduledPickupAt`); it must still be ahead. The price is for the rider's share of the driver's road, the same as in the search and the quote: `fare` (what the driver earns) plus `platformFee` and `bookingFee` makes `totalAmount`.
 
 - If the driver accepts bookings automatically, the trip comes back `accepted` ("Trip booked successfully"): the seat is taken and `totalAmount` is held.
 - Otherwise it comes back `pending` ("Trip requested successfully") until the driver answers, or it expires at `expiresAt`.
@@ -823,23 +856,23 @@ The pickup and drop-off must each be within `trips.routeToleranceKm` (default 1 
 
 **Errors:**
 
-| Status | `error`                                                                       |
-| ------ | ----------------------------------------------------------------------------- |
-| 400    | `Create your rider profile before requesting trips`                           |
-| 400    | `You can't book your own commute`                                             |
-| 400    | `This commute doesn't run on 2026-10-01`                                      |
-| 400    | `The date can't be in the past` / `Trips can be booked at most 7 days ahead`  |
-| 400    | `Pickup is more than 1 km from the commute's route` (or `Drop-off is ...`)    |
-| 400    | `Drop-off must come after pickup in the commute's direction of travel`        |
-| 400    | `This trip's pickup time has already passed`                                  |
-| 403    | `Only riders can request trips`                                               |
-| 404    | `Commute not found: <id>`                                                     |
-| 409    | `This commute is not taking bookings` (paused, or the driver isn't approved)  |
-| 409    | `Insufficient wallet balance` (`wallet` only): top up, or pay by mobile money |
-| 409    | `You already have a trip at that time` (another commute overlapping in time)  |
-| 409    | `You already have a trip on this commute for that date`                       |
-| 409    | `This commute is full` (no seat left on that date)                            |
-| 503    | `Fares are not configured`                                                    |
+| Status | `error`                                                                                                |
+| ------ | ------------------------------------------------------------------------------------------------------ |
+| 400    | `Create your rider profile before requesting trips`                                                    |
+| 400    | `You can't book your own commute`                                                                      |
+| 400    | `This commute doesn't run on 2026-10-01`                                                               |
+| 400    | `The date can't be in the past` / `Trips can be booked at most 7 days ahead`                           |
+| 400    | `Pickup is 2.3 km from this driver's route. Choose a place within 0.5 km of it` (or `Drop-off is ...`) |
+| 400    | `Drop-off must come after pickup in the commute's direction of travel`                                 |
+| 400    | `This trip's pickup time has already passed`                                                           |
+| 403    | `Only riders can request trips`                                                                        |
+| 404    | `Commute not found: <id>`                                                                              |
+| 409    | `This commute is not taking bookings` (paused, or the driver isn't approved)                           |
+| 409    | `Insufficient wallet balance` (`wallet` only): top up, or pay by mobile money                          |
+| 409    | `You already have a trip at that time` (another commute overlapping in time)                           |
+| 409    | `You already have a trip on this commute for that date`                                                |
+| 409    | `This commute is full` (no seat left on that date)                                                     |
+| 503    | `Fares are not configured`                                                                             |
 
 #### Pay for a Trip by Mobile Money
 
@@ -1107,6 +1140,7 @@ Authorization: Bearer <accessToken>
         "dropoff": { "address": "Danquah Circle, Osu, Accra", "lat": 5.5635, "lng": -0.1806 },
         "scheduledPickupAt": "2026-10-01T07:34:00.000Z",
         "scheduledDropoffAt": "2026-10-01T07:44:26.000Z",
+        "arrivedAt": null,
         "totalAmount": 25.2,
         "driverEarnings": 22,
         "heldAmount": 25.2
@@ -1532,11 +1566,11 @@ Content-Type: application/json
 Notifications are categorized by channel (so Android users can mute or customize each):
 
 - **Trips:** `trip.requested`, `trip.accepted`, `trip.declined`, `trip.cancelled`, `trip.completed`, `trip.noShow`, `trip.driverArrived` (push-only, not in inbox)
-- **Safety:** `sos.statusChanged`, `report.created`, `report.statusChanged`, `sos.deskAlert` (desk only), `report.deskUrgent` (desk only)
+- **Safety:** `report.created`, `report.statusChanged`, `report.deskUrgent` (desk only)
 - **Account:** `account.suspended`, `account.reactivated`, `account.passwordChanged`, `account.contactChanged`, `account.adminAccess`, `driver.verification`, `review.received`
 - **Wallet:** `wallet.topUp`, `wallet.topUpFailed`, `payout.paid`, `payout.failed`, `paymentMethod.reviewed`
 
-Some pushes show only generic text on the lock screen (sensitive types like `sos.statusChanged`, `report.statusChanged`): the detailed message lives in the inbox.
+Some pushes show only generic text on the lock screen (sensitive types like `report.statusChanged`): the detailed message lives in the inbox.
 
 ### Notification Inbox
 
@@ -1554,7 +1588,7 @@ Authorization: Bearer <accessToken>
 - `page` — page number (1-based), default 1
 - `limit` — results per page (1-50), default 50
 - `unread` — true (only unread), false (only read), omit (all)
-- `type` — filter by notification type (e.g., `trip.accepted`, `sos.statusChanged`)
+- `type` — filter by notification type (e.g., `trip.accepted`, `report.statusChanged`)
 
 **Response:**
 
@@ -1856,7 +1890,8 @@ Standard `RateLimit` / `RateLimit-Policy` response headers (draft-8 format) tell
 | POST   | `/vehicles`                                  | ✓          | Register a vehicle (multipart: details + `front`, `back`, `left`, `right` photos, all required) |
 | PUT    | `/vehicles/{id}/photos/{side}`               | ✓          | Replace one photo (multipart `photo`)                                                           |
 | PATCH  | `/users/{id}`                                | ✓          | Update account details (fullName, dateOfBirth, etc)                                             |
-| GET    | `/trips/available`                           | ✓ (rider)  | Find commutes near a point on a date                                                            |
+| GET    | `/trips/available`                           | ✓ (rider)  | Find drivers going from one place to another, or starting near one                              |
+| POST   | `/trips/quote`                               | ✓ (rider)  | Price a ride before booking it                                                                  |
 | POST   | `/trips`                                     | ✓ (rider)  | Request a seat on a commute                                                                     |
 | GET    | `/trips`                                     | ✓          | List my trips (rider) or my commutes' trips (driver)                                            |
 | GET    | `/trips/{id}`                                | ✓          | Get a trip                                                                                      |

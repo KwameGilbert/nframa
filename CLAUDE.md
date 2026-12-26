@@ -57,6 +57,12 @@ Socket.IO is attached to the raw `http.Server`, not to the Express `app` — `ap
 - **`src/models/BaseModel.ts`** — a subclass declares `tableName` and optionally `excludedColumns` (columns silently stripped from every returned row — e.g. `UserModel` excludes `passwordHash`/`passwordSalt`). Note: `insert`/`updateById` are typed strictly against the model's row type, so a subclass whose validated _input_ shape doesn't structurally match the row (e.g. optional/nullable mismatches) can't override those methods directly — add a differently-named method instead (see `UserModel.createUser`/`updateUser`) that casts and delegates to `this.insert`/`this.updateById`.
 - **`src/schemas/*.schema.ts`** — zod schemas, reused for both request validation and (via `src/docs/*.docs.ts`) OpenAPI generation. A resource typically needs separate create/update schemas rather than deriving update via `.partial()` of create — they can legitimately allow different fields (e.g. `updateUserSchema` accepts `dateOfBirth`/`profilePicture`, which aren't collected at creation).
 
+SOS is switched off: its routes, docs, safety desk and dashboard count are commented out ("SOS is off"). What that covers and how to bring it back is in `plans/PARKED_FEATURES.md`.
+
+### Constants
+
+A fixed value (a limit, an interval, a provider's address, a list or group of statuses) lives in `src/config/constants/`, one file per topic, never as a literal or a `const` at the top of a service. Read them through one import: `import { constants } from "../config/constants/index.js"`, then `constants.trips.SEAT_STATUSES` or `constants.time.DAY_MS`. Names are UPPER_SNAKE, each with a comment on why it has that value; a new topic file is also added to `constants/index.ts`. Types (`TripStatus`) are imported from their topic file. What stays elsewhere: what an admin can change (`config/tripSettings.ts`), keys and secrets (environment), the catalogues in `config/` (permissions, notification types, support attachments), each route's request limit (`middlewares/rateLimit.ts`), and values that only describe one file, such as its `*_ACTIVITY`, column list or message wording.
+
 ### Errors and logging
 
 - **`src/config/logger.ts`** exports one root Pino `logger` plus `createLogger(type)`, a child-logger factory (`"http" | "error" | "socket" | "process" | "app"`). Everything funnels through this one instance — don't instantiate pino elsewhere.
