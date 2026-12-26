@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PAYMENT_WAYS, paymentWaySchema } from "./payment.schema.js";
+import { PAYMENT_WAYS, payingFields } from "./payment.schema.js";
 import { tripStatusSchema } from "./trip.schema.js";
 import { moneySchema, topUpReferenceParamsSchema } from "./wallet.schema.js";
 
@@ -15,7 +15,7 @@ export const startTripPaymentSchema = z.object({
       description: "The caller's trips that are awaiting_payment, all paid for at once",
       example: ["3f2b8c1e-6d4a-4e9b-9a57-1c0d8e2f7b34"],
     }),
-  method: paymentWaySchema,
+  ...payingFields,
 });
 
 export type StartTripPaymentInput = z.infer<typeof startTripPaymentSchema>;

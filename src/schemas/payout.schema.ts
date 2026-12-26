@@ -109,6 +109,15 @@ export const requestWithdrawalSchema = z.strictObject({
 
 export type RequestWithdrawalInput = z.infer<typeof requestWithdrawalSchema>;
 
+export const markPayoutNotSentSchema = z.strictObject({
+  reason: z.string().trim().min(3).max(300).meta({
+    description: "How you know it was never sent. For staff only",
+    example: "Not in Hubtel's transaction list, confirmed by their support",
+  }),
+});
+
+export type MarkPayoutNotSentInput = z.infer<typeof markPayoutNotSentSchema>;
+
 export const rejectPayoutSchema = z.strictObject({
   note: z
     .string()

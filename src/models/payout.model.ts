@@ -212,12 +212,13 @@ class PayoutModel extends BaseModel<Payout> {
   async settle(
     id: string,
     result: { status: "paid" } | { status: "failed"; note: string; failureReason: string },
+    { evenIfPaid = true } = {},
   ): Promise<{ payout: Payout; changed: boolean }> {
     return db.transaction(async (trx) => {
       const locked: Payout = await trx("payouts").where({ id }).forUpdate().first();
       const { status, ...fields } = result;
       const from = locked.status;
-      if (from !== "approved" && !(from === "paid" && status === "failed")) {
+      if (from !== "approved" && !(evenIfPaid && from === "paid" && status === "failed")) {
         return { payout: this.sanitize(locked), changed: false };
       }
 

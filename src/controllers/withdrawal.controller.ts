@@ -7,14 +7,13 @@ import { walletModel } from "../models/wallet.model.js";
 import { logActivity } from "../services/activityLog.service.js";
 import {
   getWithdrawalTerms,
-  isOwnNumber,
   payoutView,
   requestPayout,
   whyNotPayable,
   withdrawalFee,
 } from "../services/payout.service.js";
 import { AppError } from "../utils/AppError.js";
-import { maskedDetails } from "../utils/paymentDetails.js";
+import { isOwnNumber, maskedDetails } from "../utils/paymentDetails.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
 import type { ListPayoutsQuery, RequestWithdrawalInput } from "../schemas/payout.schema.js";
 

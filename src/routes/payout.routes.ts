@@ -6,6 +6,7 @@ import { payoutBrowseLimit, payoutIpLimit, payoutLimit } from "../middlewares/ra
 import {
   adminListPayoutMethodsQuerySchema,
   createPayoutMethodSchema,
+  markPayoutNotSentSchema,
   listPayoutsQuerySchema,
   payoutMethodParamsSchema,
   payoutParamsSchema,
@@ -16,7 +17,9 @@ import {
 } from "../schemas/payout.schema.js";
 import {
   adminApprovePayout,
+  adminCheckPayout,
   adminListPayoutMethods,
+  adminMarkPayoutNotSent,
   adminRejectPayout,
   adminUpdatePayoutMethod,
   cancelPayout,
@@ -143,6 +146,26 @@ payoutRouter.post(
   requirePermission("payouts", "update"),
   validate({ params: payoutParamsSchema, body: rejectPayoutSchema }),
   adminRejectPayout,
+);
+
+payoutRouter.post(
+  "/admin/payouts/:id/check",
+  payoutIpLimit,
+  authenticate,
+  payoutBrowseLimit,
+  requirePermission("payouts", "update"),
+  validate({ params: payoutParamsSchema }),
+  adminCheckPayout,
+);
+
+payoutRouter.post(
+  "/admin/payouts/:id/mark-not-sent",
+  payoutIpLimit,
+  authenticate,
+  payoutBrowseLimit,
+  requirePermission("payouts", "update"),
+  validate({ params: payoutParamsSchema, body: markPayoutNotSentSchema }),
+  adminMarkPayoutNotSent,
 );
 
 payoutRouter.get(

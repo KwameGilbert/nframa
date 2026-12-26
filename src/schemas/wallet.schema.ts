@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PAYMENT_WAYS, paymentWaySchema } from "./payment.schema.js";
+import { PAYMENT_WAYS, payingFields } from "./payment.schema.js";
 
 export const TRANSACTION_TYPES = [
   "topup",
@@ -46,7 +46,7 @@ export const topUpSchema = z.object({
         "GHS to add, at most 2 decimal places, within the wallet.minTopUp and wallet.maxTopUp settings",
       example: 50,
     }),
-  method: paymentWaySchema,
+  ...payingFields,
 });
 
 export type TopUpInput = z.infer<typeof topUpSchema>;
@@ -84,6 +84,14 @@ export const paystackEventSchema = z.looseObject({
   event: z.string().meta({ example: "charge.success" }),
   data: z.looseObject({
     reference: z.string().optional().meta({ example: "nf3f9a1c0b7d2e4a6f8b1c2d3e" }),
+  }),
+});
+
+// Only what the callback reads. The same for payments and withdrawals; Hubtel sends more, which is let through untouched.
+export const hubtelCallbackSchema = z.looseObject({
+  ResponseCode: z.string().meta({ example: "0000" }),
+  Data: z.looseObject({
+    ClientReference: z.string().min(1).max(100).meta({ example: "nf3f9a1c0b7d2e4a6f8b1c2d3e" }),
   }),
 });
 
