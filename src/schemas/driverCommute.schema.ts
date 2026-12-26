@@ -97,6 +97,11 @@ export const driverCommuteResponseSchema = commuteFieldsSchema.extend({
     description: "Driving time from start to end in seconds; null like distanceMeters",
     example: 1080,
   }),
+  routeLine: z.string().nullable().meta({
+    description:
+      "The road from start to end as a Google encoded polyline (5 decimals): riders' stops are checked against it. Null until it's known (draw a straight line)",
+    example: "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+  }),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });

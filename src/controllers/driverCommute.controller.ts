@@ -6,6 +6,7 @@ import { assertPermission, assertSelfOrPermission } from "../middlewares/authori
 import { commuteRoute } from "../services/maps.service.js";
 import { logActivity } from "../services/activityLog.service.js";
 import { AppError } from "../utils/AppError.js";
+import { announcePaidTrips } from "./trip.controller.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
 import { today } from "../utils/tripTime.js";
 import type {
@@ -42,15 +43,19 @@ export async function findCommuteFor(
 
 const COORDINATES = ["startLat", "startLng", "endLat", "endLng"] as const;
 
+// Whether the update moves the start or the end. Stored as decimal(9,6): extra decimals a client sends aren't a change.
+function movesRoute(existing: DriverCommute, input: UpdateDriverCommuteInput) {
+  return COORDINATES.some(
+    (field) => input[field] !== undefined && Number(input[field].toFixed(6)) !== existing[field],
+  );
+}
+
 // Whether the update moves the route or the schedule booked trips were priced and timed on. Same values (in any
 // day order, HH:MM or HH:MM:SS) don't count, so a client resending the whole form isn't refused.
 function changesRouteOrSchedule(existing: DriverCommute, input: UpdateDriverCommuteInput) {
   const days = (list: number[]) => [...list].sort((a, b) => a - b).join(",");
   return (
-    // Stored as decimal(9,6): extra decimals a client sends aren't a change.
-    COORDINATES.some(
-      (field) => input[field] !== undefined && Number(input[field].toFixed(6)) !== existing[field],
-    ) ||
+    movesRoute(existing, input) ||
     (input.departureTime !== undefined &&
       input.departureTime !== existing.departureTime.slice(0, 5)) ||
     (input.recurrenceDays !== undefined &&
@@ -115,18 +120,20 @@ export async function updateDriverCommute(req: Request, res: Response) {
       "This commute has upcoming trips: pause it or cancel them before changing its route or schedule",
     );
   }
-  const moved = COORDINATES.some((field) => field in input);
   const commute = await driverCommuteModel.updateCommute(
     id,
     input,
-    moved ? await commuteRoute({ ...existing, ...input }) : {},
+    movesRoute(existing, input) ? await commuteRoute({ ...existing, ...input }) : {},
   );
 
   if (!commute) {
     throw AppError.notFound(`Commute not found: ${id}`);
   }
 
+  const cancelled = guarded ? await tripModel.cancelUnpaidFrom(id, today()) : [];
+
   sendSuccess(res, "Commute updated successfully", commute);
+  await announcePaidTrips(req, { confirmed: [], cancelled });
 
   logActivity(req, {
     ...COMMUTE_ACTIVITY,

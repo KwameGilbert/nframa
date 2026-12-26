@@ -43,8 +43,16 @@ const mobileMoneySchema = z.strictObject({
 const bankAccountSchema = z.strictObject({
   type: z.literal("bank_account"),
   displayName,
-  bankCode: z.string().trim().min(1).max(20).meta({ example: "GCB" }),
-  bankName: z.string().trim().min(1).max(100).meta({ example: "GCB Bank" }),
+  bankCode: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .meta({ description: "The bank's code from GET /banks", example: "040100" }),
+  bankName: z.string().trim().min(1).max(100).optional().meta({
+    description: "Not needed: the saved name is the one GET /banks has for the code",
+    example: "GCB Bank",
+  }),
   accountNumber: z
     .string()
     .regex(/^\d{8,20}$/, "Must be 8 to 20 digits")

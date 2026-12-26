@@ -1,5 +1,6 @@
 import db from "../database/knex.js";
 import { BaseModel } from "./BaseModel.js";
+import { stuckMoneyCheckModel } from "./stuckMoneyCheck.model.js";
 import type {
   ListTransactionsQuery,
   TransactionDirection,
@@ -31,6 +32,16 @@ export interface Transaction {
   updatedAt: Date;
 }
 
+// A top-up that pays for trips: the money lands in the wallet and is held for these trips straight away.
+export interface TripPaymentMetadata {
+  tripIds: string[];
+}
+
+// The trips a transaction pays for; empty for an ordinary top-up.
+export function paidTripIds(transaction: Transaction): string[] {
+  return (transaction.metadata as Partial<TripPaymentMetadata> | null)?.tripIds ?? [];
+}
+
 // pg returns numeric columns as strings; clients get numbers.
 export function toTransaction(row: Transaction): Transaction {
   return {
@@ -53,12 +64,46 @@ class TransactionModel extends BaseModel<Transaction> {
     amount: number;
     provider: string;
     providerReference: string;
+    // Set when it pays for trips directly (see tripPayment.service).
+    metadata?: TripPaymentMetadata;
   }) {
-    return this.insert({ ...input, type: "topup", direction: "credit", status: "pending" });
+    return this.insert({
+      ...input,
+      metadata: input.metadata ? { ...input.metadata } : null,
+      type: "topup",
+      direction: "credit",
+      status: "pending",
+    });
   }
 
   findByReference(providerReference: string) {
     return this.findOne({ providerReference });
+  }
+
+  // Top-ups started between after and before that may still have something to do: pending ones, and paid ones whose
+  // trips were never confirmed (the process stopped between the two). Oldest first.
+  async listUnfinishedTopUps(
+    { userId }: { userId?: string },
+    { before, after, notStuckChecked }: { before: Date; after?: Date; notStuckChecked?: boolean },
+  ): Promise<Transaction[]> {
+    const rows: Transaction[] = await this.table
+      .where({ type: "topup", ...(userId && { userId }) })
+      .whereNotNull("providerReference")
+      .where("createdAt", "<=", before)
+      .modify((query) => {
+        if (after) query.where("createdAt", ">", after);
+        if (notStuckChecked) query.whereRaw(stuckMoneyCheckModel.notChecked("transactions"));
+      })
+      .where((query) =>
+        query.where({ status: "pending" }).orWhere((paid) =>
+          paid.where({ status: "success" }).whereRaw(
+            `EXISTS (SELECT 1 FROM "trips" WHERE "trips"."status" = 'awaiting_payment'
+              AND "transactions"."metadata"->'tripIds' @> to_jsonb("trips"."id"::text))`,
+          ),
+        ),
+      )
+      .orderBy("createdAt");
+    return rows.map(toTransaction);
   }
 
   // Only a pending transaction can fail, so a late failure never undoes one that already succeeded.

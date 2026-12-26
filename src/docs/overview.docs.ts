@@ -4,10 +4,10 @@ import { overviewQuerySchema, overviewResponseSchema } from "../schemas/overview
 registry.registerPath({
   method: "get",
   path: "/admin/overview",
-  tags: ["Overview"],
+  tags: ["Admin - Overview"],
   summary: "Get the dashboard overview",
   description:
-    "Everything the admin dashboard home shows, in one call: headline counts (active riders and car owners, trips completed and revenue today, open SOS incidents, documents awaiting verification, open support tickets), how they compare with yesterday, completed vs cancelled trips per day for the last `days` days, the verification queue by document group, and the 20 newest successful admin changes. Days are UTC. Needs overview: read.",
+    "Everything the admin dashboard home shows, in one call: headline counts (active riders and car owners, trips completed and revenue today, documents awaiting verification, open support tickets), how they compare with yesterday, completed vs cancelled trips per day for the last `days` days, the verification queue by document group, and the 20 newest successful admin changes. Days are UTC. Needs overview: read.",
   security: [{ bearerAuth: [] }],
   request: { query: overviewQuerySchema },
   responses: {

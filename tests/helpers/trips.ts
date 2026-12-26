@@ -1,4 +1,5 @@
 import db from "../../src/database/knex.js";
+import type { Point } from "../../src/services/geo.js";
 import { walletModel } from "../../src/models/wallet.model.js";
 import { tripModel, type Trip } from "../../src/models/trip.model.js";
 import { generateCode } from "../../src/utils/code.js";
@@ -104,10 +105,12 @@ export async function walletOf(userId: string) {
   return { balance: Number(wallet?.balance ?? 0), heldAmount: Number(wallet?.heldAmount ?? 0) };
 }
 
-// The invariant hold/capture/release keep: what a rider's wallet holds is exactly what their accepted trips hold.
+// The invariant hold/capture/release keep: what a rider's wallet holds is exactly what their accepted trips,
+// and their pending ones already paid for directly, hold.
 export async function expectHoldsMatchTrips(userId: string) {
   const [{ sum }] = await db("trips")
-    .where({ riderUserId: userId, status: "accepted" })
+    .where({ riderUserId: userId })
+    .whereIn("status", ["pending", "accepted"])
     .select(db.raw(`coalesce(sum("heldAmount"), 0) as sum`));
   expect((await walletOf(userId)).heldAmount).toBe(Number(sum));
 }
@@ -154,13 +157,14 @@ export async function addCommute(driver: { token: string }, fields: CommuteField
   return res.body.data as TestCommute;
 }
 
-// An approved driver with a vehicle and a commute riders can book: every day of the week, on the Accra route
-// unless overridden. Book it for tomorrow() so the time of day never matters.
+// An approved, online driver with a vehicle and a commute riders can book: every day of the week, on the Accra
+// route unless overridden. Book it for tomorrow() so the time of day never matters.
 export async function bookableCommute({
   autoAccept = false,
   approved = true,
+  online = true,
   ...fields
-}: CommuteFields & { autoAccept?: boolean; approved?: boolean } = {}) {
+}: CommuteFields & { autoAccept?: boolean; approved?: boolean; online?: boolean } = {}) {
   const driver = withMoneyCleanup(await signUpDriverWithProfile());
   trackForCleanup("trips", { driverUserId: driver.userId });
   const vehicle = await postVehicle(driver.token, await newVehicle(driver.userId));
@@ -171,6 +175,7 @@ export async function bookableCommute({
     .update({
       verificationStatus: approved ? "approved" : "pending",
       autoAcceptBookings: autoAccept,
+      isOnline: online,
     });
 
   const commute = await addCommute(driver, fields);
@@ -203,4 +208,22 @@ export function requestTrip(
       dropoff: along(commute, 0.8, "Danquah Circle, Osu, Accra"),
       ...body,
     });
+}
+
+// A spot in northern Ghana, away from every other test's Accra and Kumasi commutes, so a search around it
+// finds only the commutes this test put there.
+export function remoteSpot(): Point {
+  return {
+    lat: Number((7 + Math.random() * 4).toFixed(6)),
+    lng: Number((-3 + Math.random() * 3.3).toFixed(6)),
+  };
+}
+
+export function northOf(point: Point, km: number): Point {
+  return { lat: Number((point.lat + km / 111.32).toFixed(6)), lng: point.lng };
+}
+
+export function eastOf(point: Point, km: number): Point {
+  const degrees = km / (111.32 * Math.cos((point.lat * Math.PI) / 180));
+  return { lat: point.lat, lng: Number((point.lng + degrees).toFixed(6)) };
 }

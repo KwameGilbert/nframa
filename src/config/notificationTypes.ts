@@ -162,6 +162,27 @@ export const NOTIFICATION_TYPES = {
     inbox: true,
     lockScreen: "full",
   },
+  "payout.paid": {
+    channel: "wallet",
+    priority: "normal",
+    ttl: 24 * HOUR,
+    inbox: true,
+    lockScreen: "full",
+  },
+  "payout.failed": {
+    channel: "wallet",
+    priority: "normal",
+    ttl: 24 * HOUR,
+    inbox: true,
+    lockScreen: "full",
+  },
+  "finance.deskAlert": {
+    channel: "wallet",
+    priority: "high",
+    ttl: 24 * HOUR,
+    inbox: false,
+    lockScreen: "full",
+  },
   "payout.methodChanged": {
     channel: "account",
     priority: "high",
@@ -232,6 +253,7 @@ export const PUSH_DATA_KEYS = [
   "incidentId",
   "reportId",
   "transactionId",
+  "payoutId",
   "ticketId",
   "status",
 ] as const;

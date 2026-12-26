@@ -4,7 +4,8 @@ import { userRouter } from "./user.routes.js";
 import { driverProfileRouter } from "./driverProfile.routes.js";
 import { driverCommuteRouter } from "./driverCommute.routes.js";
 import { emergencyContactRouter } from "./emergencyContact.routes.js";
-import { sosIncidentRouter } from "./sosIncident.routes.js";
+// SOS is off for now (plans/PARKED_FEATURES.md).
+// import { sosIncidentRouter } from "./sosIncident.routes.js";
 import { reviewRouter } from "./review.routes.js";
 import { reportRouter } from "./report.routes.js";
 import { supportRouter } from "./support.routes.js";
@@ -21,8 +22,10 @@ import { walletRouter } from "./wallet.routes.js";
 import { deviceRouter } from "./device.routes.js";
 import { notificationRouter } from "./notification.routes.js";
 import { tripRouter } from "./trip.routes.js";
+import { tripPaymentRouter } from "./tripPayment.routes.js";
 import { docsRouter } from "./docs.routes.js";
 import { activityLogRouter } from "./activityLog.routes.js";
+import { paymentRouter } from "./payment.routes.js";
 import { paymentMethodRouter } from "./paymentMethod.routes.js";
 import { payoutRouter } from "./payout.routes.js";
 import { broadcastRouter } from "./broadcast.routes.js";
@@ -35,6 +38,7 @@ router.use(healthRouter);
 // Before adminUserRouter: GET /admin/:userId would otherwise match "/admin/activity-logs", "/admin/trips", etc.
 router.use(activityLogRouter);
 router.use(tripRouter);
+router.use(tripPaymentRouter);
 router.use(userRouter);
 // Before driverProfileRouter: GET/POST /driver/:userId would otherwise match "/driver/verification..."
 // first (same segment count, registered-order wins), 400ing every verification-document request.
@@ -42,7 +46,8 @@ router.use(verificationRouter);
 router.use(driverProfileRouter);
 router.use(driverCommuteRouter);
 router.use(emergencyContactRouter);
-router.use(sosIncidentRouter);
+// SOS is off for now (plans/PARKED_FEATURES.md).
+// router.use(sosIncidentRouter);
 router.use(reviewRouter);
 router.use(riderProfileRouter);
 router.use(vehicleRouter);
@@ -61,6 +66,7 @@ router.use(adminUserRouter);
 router.use(settingRouter);
 router.use(fareRouter);
 router.use(walletRouter);
+router.use(paymentRouter);
 router.use(deviceRouter);
 router.use(notificationRouter);
 router.use(authRouter);

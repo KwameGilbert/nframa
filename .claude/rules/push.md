@@ -53,7 +53,7 @@ The notification inbox is user-owned, kept for **90 days** (setting `notificatio
 - **Inbox:** true = stored in `notifications` table, false = push-only (the moment is the message).
 - **Lock-screen visibility:** "full" = title and body shown on lock screen, "private" = generic text (`PRIVATE_PUSH`: "You have a new update. Open the app to view it."), so sensitive details don't leak.
 
-Common types: `trip.{requested,accepted,declined,cancelled,driverArrived,completed,noShow}`, `sos.{statusChanged,deskAlert}`, `report.{created,statusChanged,deskUrgent}`, `account.{suspended,reactivated,passwordChanged,contactChanged,adminAccess}`, `driver.verification`, `wallet.{topUp,topUpFailed}`, `review.received`, `payout.methodChanged`, `paymentMethod.reviewed`.
+Common types: `trip.{requested,accepted,declined,cancelled,driverArrived,completed,noShow}`, `sos.{statusChanged,deskAlert}`, `report.{created,statusChanged,deskUrgent}`, `account.{suspended,reactivated,passwordChanged,contactChanged,adminAccess}`, `driver.verification`, `wallet.{topUp,topUpFailed}`, `review.received`, `payout.{paid,failed,methodChanged}`, `paymentMethod.reviewed`.
 
 ## Dispatcher (notification.service.ts)
 
@@ -104,6 +104,7 @@ New notifications arrive live as a socket event (see SOCKET_KEYS.md):
 Some notifications go only to admins with the right role:
 
 - **`sos.deskAlert`** (high priority, no inbox): Emitted to the `admin:safety` room (admins with `sos: read`).
+- **`finance.deskAlert`** (high priority, no inbox, push only): from `alertAboutStuckMoney`, to admins with `payouts: read` (withdrawals) or `finance: read` (payments). Counts only.
 - **`report.deskUrgent`** (high priority, no inbox): Emitted to the `admin:reports` room (admins with `reports: read`).
 
 These are never stored in a user's inbox; they're real-time alerts for the safety and reports desks.

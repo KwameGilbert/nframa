@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TRIP_STATUSES } from "../models/trip.model.js";
+import { constants } from "../config/constants/index.js";
 import { fareBreakdownSchema } from "./fare.schema.js";
 import { TRANSACTION_TYPES } from "./wallet.schema.js";
 import { today } from "../utils/tripTime.js";
@@ -25,13 +25,19 @@ const pageFields = {
     .meta({ description: "Entries per page, 1-100 (default 20)" }),
 };
 
-export const tripStatusSchema = z.enum(TRIP_STATUSES).meta({
+export const tripStatusSchema = z.enum(constants.trips.TRIP_STATUSES).meta({
   description:
-    "pending: waiting for the driver; accepted: seat confirmed and the total held in the rider's wallet; boarded: scanned on board (the hold became the charge, plus any wait charge); completed: dropped off and the driver paid; declined (by the driver); cancelled (by the rider or driver); no_show: never boarded (reported by the driver after the boarding window, or by the system trips.staleAfterHours after the scheduled drop-off), the hold released; expired (the driver didn't answer in time)",
+    "awaiting_payment: the rider chose mobile money and hasn't yet (the driver can't see it); pending: waiting for the driver; accepted: seat confirmed and the total held in the rider's wallet; boarded: scanned on board (the hold became the charge); completed: dropped off and the driver paid; declined (by the driver); cancelled (by the rider or driver); no_show: never boarded. Reported by the driver (cancelledBy driver) it is charged in full, no refund; settled by the system trips.staleAfterHours after the scheduled drop-off (cancelledBy system) the hold is released; expired (not paid, or not answered by the driver, in time)",
   example: "accepted",
 });
 
-export const availableTripsQuerySchema = z.object({
+export const tripPaymentMethodSchema = z.enum(constants.trips.TRIP_PAYMENT_METHODS).meta({
+  description:
+    "wallet: held from the rider's balance once the driver accepts; mobile_money: paid on the payment gateway's page when booking, before the driver sees the request",
+  example: "wallet",
+});
+
+const searchFields = z.object({
   lat: z.coerce
     .number()
     .min(-90)
@@ -42,6 +48,17 @@ export const availableTripsQuerySchema = z.object({
     .min(-180)
     .max(180)
     .meta({ description: "Rider's longitude", example: -0.1737 }),
+  toLat: z.coerce.number().min(-90).max(90).optional().meta({
+    description:
+      "Where the rider is going (send toLat and toLng together). With them, lat and lng are where they get on, and only drivers whose road passes both, in that order, are listed",
+    example: 5.5635,
+  }),
+  toLng: z.coerce
+    .number()
+    .min(-180)
+    .max(180)
+    .optional()
+    .meta({ description: "Longitude of where the rider is going", example: -0.1806 }),
   date: tripDateSchema
     .default(() => today())
     .meta({
@@ -51,6 +68,11 @@ export const availableTripsQuerySchema = z.object({
     }),
   ...pageFields,
 });
+
+export const availableTripsQuerySchema = searchFields.refine(
+  (query) => (query.toLat === undefined) === (query.toLng === undefined),
+  { message: "Send toLat and toLng together", path: ["toLat"] },
+);
 
 export type AvailableTripsQuery = z.infer<typeof availableTripsQuerySchema>;
 
@@ -69,9 +91,14 @@ export const createTripSchema = z.object({
   tripDate: tripDateSchema,
   pickup: placeSchema(PICKUP_EXAMPLE),
   dropoff: placeSchema(DROPOFF_EXAMPLE),
+  paymentMethod: tripPaymentMethodSchema.default("wallet"),
 });
 
 export type CreateTripInput = z.infer<typeof createTripSchema>;
+
+export const quoteTripSchema = createTripSchema.omit({ paymentMethod: true });
+
+export type QuoteTripInput = z.infer<typeof quoteTripSchema>;
 
 export const listTripsQuerySchema = z.object({
   when: z.enum(["upcoming", "past"]).default("upcoming").meta({
@@ -165,6 +192,40 @@ const commuteEnds = {
   }),
 };
 
+const routeLine = z.string().nullable().meta({
+  description:
+    "The road the driver plans to take, as a Google encoded polyline (5 decimals). Null until it's known: draw a straight line from start to end",
+  example: "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+});
+
+const money = (example: number, description?: string) =>
+  z.number().meta({ example, ...(description && { description }) });
+
+const rideStop = (example: { lat: number; lng: number }) =>
+  z.object({
+    lat: latitude(example.lat),
+    lng: longitude(example.lng),
+    walkMeters: z.number().int().meta({
+      description: "How far this spot on the road is from the place the rider asked for",
+      example: 180,
+    }),
+  });
+
+// What a rider's part of a run looks like before booking it.
+export const rideSchema = z.object({
+  pickup: rideStop(PICKUP_EXAMPLE).meta({ description: "Where on the road the rider gets on" }),
+  dropoff: rideStop(DROPOFF_EXAMPLE).meta({ description: "Where on the road they get off" }),
+  scheduledPickupAt: z.iso.datetime(),
+  scheduledDropoffAt: z.iso.datetime(),
+  distanceMeters: z.number().int().meta({
+    description: "The rider's share of the driver's road",
+    example: 5600,
+  }),
+  durationSeconds: z.number().int().meta({ example: 560 }),
+  totalAmount: money(20.75, "What the rider pays: fare + fees"),
+  fareBreakdown: fareBreakdownSchema.extend({ currency: z.literal("GHS") }),
+});
+
 export const availableTripSchema = z.object({
   commuteId: z.uuid(),
   driver: z.object({
@@ -184,12 +245,16 @@ export const availableTripSchema = z.object({
   }),
   distanceMeters: z.number().int().nullable().meta({ example: 9200 }),
   durationSeconds: z.number().int().nullable().meta({ example: 1080 }),
+  routeLine,
+  ride: rideSchema.nullable().meta({
+    description: "The rider's part of this run; null when searching without toLat and toLng",
+  }),
 });
 
 export const availableTripListSchema = z.object({
   items: z.array(availableTripSchema).meta({
     description:
-      "One item per run (a commute on a date): earliest date first, then nearest start, then earliest departure",
+      "One item per run (a commute on a date): earliest date first, then nearest start, then earliest departure. With a destination: earliest date first, then earliest pickup, then least walking",
   }),
   pagination,
 });
@@ -200,9 +265,6 @@ const place = (example: { address: string; lat: number; lng: number }) =>
     lat: latitude(example.lat),
     lng: longitude(example.lng),
   });
-
-const money = (example: number, description?: string) =>
-  z.number().meta({ example, ...(description && { description }) });
 
 export const tripSchema = z.object({
   id: z.uuid(),
@@ -222,20 +284,32 @@ export const tripSchema = z.object({
   scheduledPickupAt: z.iso.datetime(),
   scheduledDropoffAt: z.iso.datetime(),
   expiresAt: z.iso.datetime().nullable().meta({
-    description: "When a pending request expires if the driver doesn't answer; null otherwise",
+    description:
+      "When an unpaid trip expires if the rider doesn't pay, or a pending one if the driver doesn't answer; null otherwise",
   }),
   fare: money(17.95, "What the driver earns"),
   platformFee: money(1.8),
   bookingFee: money(1),
   totalAmount: money(20.75, "What the rider pays: fare + fees"),
-  driverEarnings: money(17.95, "The fare, plus the wait charge once boarded: paid on completion"),
-  waitCharge: money(0, "Charged at boarding for the wait past the grace period, no fees; 0 before"),
+  driverEarnings: money(
+    17.95,
+    "The fare: paid on completion, or when the driver reports a no-show",
+  ),
+  waitCharge: money(0, "Always 0 for now: waiting is free"),
   waitMinutes: z.number().int().nullable().meta({
     description:
       "Minutes the driver waited, from their arrival (or the scheduled pickup, if later) to the scan; 0 without an arrival mark; null until boarded",
     example: 7,
   }),
-  heldAmount: money(20.75, "Held in the rider's wallet while the trip is accepted"),
+  heldAmount: money(
+    20.75,
+    "Held in the rider's wallet while the trip is accepted (from the payment on, when paid directly)",
+  ),
+  paymentMethod: tripPaymentMethodSchema,
+  paidAt: z.iso
+    .datetime()
+    .nullable()
+    .meta({ description: "When a direct payment came in; null for a wallet trip or while unpaid" }),
   fareBreakdown: fareBreakdownSchema.extend({ currency: z.literal("GHS") }),
   acceptedAt: z.iso.datetime().nullable(),
   arrivedAt: z.iso
@@ -298,7 +372,13 @@ export const tripDetailSchema = tripSchema.extend({
     description: "Shown to the rider only (the driver scans it); null for everyone else",
     example: "TR-7KQ2MX",
   }),
-  commute: z.object(commuteEnds),
+  commute: z.object({
+    ...commuteEnds,
+    routeLine: routeLine.meta({
+      description:
+        "The road the driver plans to take, as a Google encoded polyline (5 decimals). Null once the trip is over, or while it isn't known",
+    }),
+  }),
   driver: z.object({
     fullName: z.string().nullable().meta({ example: "Kwame Mensah" }),
     profilePicture: z.string().nullable(),
@@ -398,6 +478,9 @@ export const commuteManifestSchema = z.object({
         dropoff: place(DROPOFF_EXAMPLE),
         scheduledPickupAt: z.iso.datetime(),
         scheduledDropoffAt: z.iso.datetime(),
+        arrivedAt: z.iso.datetime().nullable().meta({
+          description: "When the driver marked arrival at this rider's pickup; null until then",
+        }),
         totalAmount: money(20.75, "What the rider pays"),
         driverEarnings: money(17.95, "What the driver earns"),
         heldAmount: money(20.75, "Held in the rider's wallet while the trip is accepted"),

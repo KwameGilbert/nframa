@@ -1,4 +1,6 @@
 import type { Knex } from "knex";
+import { constants } from "../config/constants/index.js";
+import type { SupportStatus } from "../config/constants/support.js";
 import db from "../database/knex.js";
 import { generateCode } from "../utils/code.js";
 import { isUniqueViolation } from "../utils/dbErrors.js";
@@ -8,10 +10,8 @@ import { matchSql, scoreSql, searchClauses, searchTerms } from "./supportSearch.
 import type { StoredAttachment } from "../services/storage.service.js";
 import type { SupportPriority } from "../schemas/supportCategory.schema.js";
 import {
-  ACTIVE_SUPPORT_STATUSES,
   type AdminListTicketsQuery,
   type ListMyTicketsQuery,
-  type SupportStatus,
   type UpdateTicketInput,
 } from "../schemas/support.schema.js";
 
@@ -68,11 +68,11 @@ export type Outcome<T> =
 export const LINKS = {
   tripId: { table: "trips", owner: ["riderUserId", "driverUserId"], label: "Trip" },
   transactionId: { table: "transactions", owner: ["userId"], label: "Transaction" },
-  payoutId: { table: "payouts", owner: ["driverUserId"], label: "Payout" },
+  payoutId: { table: "payouts", owner: ["userId"], label: "Payout" },
   relatedTicketId: { table: "supportTickets", owner: ["userId"], label: "Support ticket" },
 } as const;
 
-const ACTIVE_SQL = `('open', 'inProgress', 'awaitingUser')`;
+const ACTIVE_SQL = `(${constants.support.ACTIVE_STATUSES.map((status) => `'${status}'`).join(", ")})`;
 
 // Every ticket query: the category's name and the names of the people on it.
 function withNames(query: Knex.QueryBuilder = db("supportTickets as t")) {
@@ -153,7 +153,11 @@ function applyStaffFilters(q: Knex.QueryBuilder, query: AdminListTicketsQuery, a
   }
   if (query.from) q.where("t.createdAt", ">=", new Date(`${query.from}T00:00:00Z`));
   if (query.to)
-    q.where("t.createdAt", "<", new Date(new Date(`${query.to}T00:00:00Z`).getTime() + 86_400_000));
+    q.where(
+      "t.createdAt",
+      "<",
+      new Date(new Date(`${query.to}T00:00:00Z`).getTime() + constants.time.DAY_MS),
+    );
   return q;
 }
 
@@ -518,7 +522,7 @@ export const supportTicketModel = {
     return db.transaction(async (trx) => {
       const locked = await lock(trx, id, userId);
       if (!locked) return { ok: false, reason: "notFound" };
-      if (!ACTIVE_SUPPORT_STATUSES.includes(locked.status))
+      if (!constants.support.ACTIVE_STATUSES.includes(locked.status))
         return { ok: false, reason: locked.status };
 
       await trx("supportTickets")
@@ -586,7 +590,10 @@ export const supportTicketModel = {
         update.status = input.status;
         if (input.status === "resolved") update.resolvedAt = trx.fn.now();
         if (input.status === "closed") update.closedAt = trx.fn.now();
-        if (locked.status === "resolved" && ACTIVE_SUPPORT_STATUSES.includes(input.status)) {
+        if (
+          locked.status === "resolved" &&
+          constants.support.ACTIVE_STATUSES.includes(input.status)
+        ) {
           Object.assign(update, {
             resolvedAt: null,
             rating: null,
@@ -769,7 +776,8 @@ export const supportTicketModel = {
             byAdminId: userId,
           });
         }
-        if (ACTIVE_SUPPORT_STATUSES.includes(locked.status)) update.status = "awaitingUser";
+        if (constants.support.ACTIVE_STATUSES.includes(locked.status))
+          update.status = "awaitingUser";
         update.firstResponseAt = trx.raw(`coalesce("firstResponseAt", now())`);
       }
 

@@ -6,7 +6,7 @@ import {
   transactionStatusSchema,
   transactionTypeSchema,
 } from "./wallet.schema.js";
-import { payoutResponseSchema, payoutStatusSchema } from "./payout.schema.js";
+import { payoutStatusSchema, staffPayoutResponseSchema } from "./payout.schema.js";
 
 export const TRANSACTION_ACCOUNTS = ["user", "platform"] as const;
 export const WALLET_STATUSES = ["active", "frozen"] as const;
@@ -144,7 +144,7 @@ export const financeOverviewResponseSchema = z.object({
     .meta({ description: "Money the platform owes its users" }),
   payouts: z.object({
     pending: payoutTotalSchema.meta({ description: "Waiting for an admin" }),
-    approved: payoutTotalSchema.meta({ description: "Approved, not yet marked paid" }),
+    approved: payoutTotalSchema.meta({ description: "Being sent" }),
   }),
   frozenWallets: z.number().int(),
   cashFlow: z
@@ -152,7 +152,7 @@ export const financeOverviewResponseSchema = z.object({
       z.object({
         date: z.iso.date().meta({ example: "2026-10-07" }),
         inflow: moneySchema.meta({ description: "Top-ups settled that day" }),
-        outflow: moneySchema.meta({ description: "Payouts marked paid that day" }),
+        outflow: moneySchema.meta({ description: "Payouts paid that day" }),
       }),
     )
     .meta({
@@ -215,17 +215,18 @@ export const financeWalletListResponseSchema = z.object({
     .meta({ description: "Over every page of the filtered set" }),
 });
 
-export const financePayoutResponseSchema = payoutResponseSchema.extend({
-  decidedBy: z.uuid().nullable().meta({ description: "The admin who last decided on it" }),
-  driver: ownerSchema.omit({ role: true }),
+export const financePayoutResponseSchema = staffPayoutResponseSchema.extend({
+  user: ownerSchema.meta({ description: "The rider or driver being paid" }),
+  driverUserId: z.uuid().meta({ description: "Old name for userId" }),
+  driver: ownerSchema.omit({ role: true }).meta({ description: "Old name for user" }),
   payoutMethod: z
     .object({
-      id: z.uuid(),
+      id: z.uuid().nullable(),
       type: z.string().meta({ example: "mobile_money" }),
       displayName: z.string().meta({ example: "MTN ••••4567" }),
     })
     .nullable()
-    .meta({ description: "Where to send the money; null when it was removed since" }),
+    .meta({ description: "Old name for destination: its type and label" }),
 });
 
 export const financePayoutListResponseSchema = z.object({

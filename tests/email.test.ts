@@ -1,5 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import db from "../src/database/knex.js";
+import { walletModel } from "../src/models/wallet.model.js";
 import { sendOtpEmail } from "../src/services/email.service.js";
 import { sendViaResend } from "../src/services/resend.service.js";
 import { sendSms } from "../src/services/sms.service.js";
@@ -611,18 +613,28 @@ describe("trip mails", () => {
     const id = (
       await insertTrip(tripSetup.commute, tripRider.userId, {
         status: "accepted",
-        heldAmount: 0,
+        // The no-show charges the hold, so it must be real.
+        heldAmount: 30.04,
+        arrivedAt: new Date(Date.now() - 3 * 3_600_000),
         tripDate,
         scheduledPickupAt: new Date(Date.now() - 3 * 3_600_000),
         scheduledDropoffAt: new Date(Date.now() + 3 * 3_600_000),
       })
     ).id;
 
+    await walletModel.record({
+      userId: tripRider.userId,
+      type: "topup",
+      direction: "credit",
+      amount: 30.04,
+    });
+    await db.transaction((trx) => walletModel.hold(trx, tripRider.userId, 30.04));
+
     const res = await api.post(`/trips/${id}/no-show`).set(asDriver());
 
     expectStatus(res, 200);
     const mail = await waitForMail(riderEmail, "You were marked as a no-show", tripDate);
-    expect(mail.html).toContain("You weren't charged");
+    expect(mail.html).toContain("Total charged: GHS 30.04");
   });
 });
 
@@ -670,7 +682,8 @@ describe("review mails", () => {
   });
 });
 
-describe("safety mails", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("safety mails", () => {
   it("keeps the person informed from the alert to its resolution", async () => {
     const person = await signUpByPhone("rider");
     const email = await giveEmail(person.userId);
@@ -701,7 +714,8 @@ describe("safety mails", () => {
   });
 });
 
-describe("safety mails when staff cancel", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("safety mails when staff cancel", () => {
   it("tells the person their alert was cancelled, and that they can raise a new one", async () => {
     const person = await signUpByPhone("rider");
     const email = await giveEmail(person.userId);

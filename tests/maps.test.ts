@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getRoute } from "../src/services/maps.service.js";
 import { getGoogleRoute } from "../src/services/google.service.js";
-import { haversineMeters } from "../src/services/geo.js";
+import { encodeLine, haversineMeters } from "../src/services/geo.js";
 import { settingModel } from "../src/models/setting.model.js";
 
 // Everything here changes process-wide state (the API key, the Google mock, fetch), so it all runs in order.
@@ -24,11 +24,12 @@ describe("getRoute", { concurrent: false }, () => {
   });
 
   it("uses Google when the key is set and the call works", async () => {
-    googleMock.mockResolvedValueOnce({ distanceMeters: 9000, durationSeconds: 1000 });
+    googleMock.mockResolvedValueOnce({ distanceMeters: 9000, durationSeconds: 1000, line: "abc" });
 
     expect(await getRoute(origin, destination)).toEqual({
       distanceMeters: 9000,
       durationSeconds: 1000,
+      line: "abc",
       source: "google",
     });
   });
@@ -39,6 +40,7 @@ describe("getRoute", { concurrent: false }, () => {
     const route = await getRoute(origin, destination);
 
     expect(route.source).toBe("haversine");
+    expect(route.line).toBeNull();
     expect(route.distanceMeters).toBe(straightLine);
     // 30 km/h is 500 m per minute.
     expect(route.durationSeconds).toBe(Math.round((straightLine / 500) * 60));
@@ -73,17 +75,31 @@ describe("getGoogleRoute", { concurrent: false }, () => {
     vi.unstubAllGlobals();
   });
 
-  it("asks Directions for a driving route and reads distance and duration from the first leg", async () => {
+  it("asks Directions for a driving route and reads the first leg and joins its steps' lines", async () => {
+    const road = [origin, { lat: 5.6, lng: -0.19 }, destination];
     const fetchStub = stubFetch({
       json: async () => ({
         status: "OK",
-        routes: [{ legs: [{ distance: { value: 8123 }, duration: { value: 1010 } }] }],
+        routes: [
+          {
+            overview_polyline: { points: "approximate" },
+            legs: [
+              {
+                distance: { value: 8123 },
+                duration: { value: 1010 },
+                steps: road.slice(1).map((point, i) => ({
+                  polyline: { points: encodeLine([road[i]!, point]) },
+                })),
+              },
+            ],
+          },
+        ],
       }),
     });
 
     const route = await (await actual())(origin, destination);
 
-    expect(route).toEqual({ distanceMeters: 8123, durationSeconds: 1010 });
+    expect(route).toEqual({ distanceMeters: 8123, durationSeconds: 1010, line: encodeLine(road) });
     const url = String((fetchStub.mock.calls[0] as unknown[])[0]);
     expect(url).toContain("origin=5.6224%2C-0.1737");
     expect(url).toContain("destination=5.556%2C-0.182");

@@ -28,10 +28,11 @@ export const overviewResponseSchema = z.object({
       description: "Platform fee plus booking fee on trips completed today, in GHS",
       example: 182.4,
     }),
-    openIncidents: z
-      .number()
-      .int()
-      .meta({ description: "SOS incidents not yet resolved or cancelled" }),
+    // SOS is off for now (plans/PARKED_FEATURES.md).
+    // openIncidents: z
+    //   .number()
+    //   .int()
+    //   .meta({ description: "SOS incidents not yet resolved or cancelled" }),
     pendingVerification: z
       .number()
       .int()

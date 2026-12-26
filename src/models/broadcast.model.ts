@@ -1,3 +1,4 @@
+import { constants } from "../config/constants/index.js";
 import db from "../database/knex.js";
 import { BaseModel } from "./BaseModel.js";
 import type {
@@ -88,7 +89,11 @@ class BroadcastModel extends BaseModel<Broadcast> {
         if (search) q.whereILike("b.title", `%${search.replace(/[\\%_]/g, "\\$&")}%`);
         if (from) q.where("b.createdAt", ">=", new Date(`${from}T00:00:00Z`));
         if (to) {
-          q.where("b.createdAt", "<", new Date(new Date(`${to}T00:00:00Z`).getTime() + 86_400_000));
+          q.where(
+            "b.createdAt",
+            "<",
+            new Date(new Date(`${to}T00:00:00Z`).getTime() + constants.time.DAY_MS),
+          );
         }
       });
 

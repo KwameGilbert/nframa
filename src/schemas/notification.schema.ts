@@ -8,7 +8,7 @@ const INBOX_TYPES = (Object.keys(NOTIFICATION_TYPES) as NotificationType[]).filt
 
 const typeSchema = z.enum(INBOX_TYPES).meta({
   description:
-    "What it is about, e.g. trip.accepted, trip.cancelled, sos.statusChanged, report.statusChanged, wallet.topUp, account.passwordChanged. Only types that are kept in the inbox: push-only ones (trip.driverArrived, sos.deskAlert, report.deskUrgent) never are. Apps route a tap by type and the ids in data",
+    "What it is about, e.g. trip.accepted, trip.cancelled, report.statusChanged, wallet.topUp, account.passwordChanged. Only types that are kept in the inbox: push-only ones (trip.driverArrived, report.deskUrgent) never are. Apps route a tap by type and the ids in data",
   example: "trip.accepted",
 });
 
@@ -44,7 +44,7 @@ export const notificationResponseSchema = z.object({
   body: z.string().meta({ example: "Your driver accepted your trip for Mon 5 Oct, 07:30." }),
   data: z.record(z.string(), z.string()).meta({
     description:
-      "Ids only, for routing a tap: any of tripId, commuteId, tripDate, incidentId, reportId, transactionId, status. Never names, phone numbers, codes or text anyone typed",
+      "Ids only, for routing a tap: any of tripId, commuteId, tripDate, incidentId, reportId, transactionId, payoutId, status. Never names, phone numbers, codes or text anyone typed",
     example: { tripId: "3f2b8c1e-6d4a-4e9b-9a57-1c0d8e2f7b34", tripDate: "2026-10-05" },
   }),
   readAt: z.iso

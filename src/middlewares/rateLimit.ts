@@ -1,10 +1,10 @@
 import type { Request } from "express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
+import { constants } from "../config/constants/index.js";
 import { AppError } from "../utils/AppError.js";
 
 // Counters live in memory: they reset on restart and aren't shared between instances —
 // move to a shared store (e.g. Redis) before running more than one instance.
-const WINDOW_MS = 15 * 60 * 1000;
 
 type KeyFn = (req: Request) => string | undefined;
 
@@ -28,7 +28,7 @@ const byUser: KeyFn = (req) => req.auth?.id;
 
 function limitBy(key: KeyFn, limit: number, { failuresOnly = false } = {}) {
   return rateLimit({
-    windowMs: WINDOW_MS,
+    windowMs: constants.rateLimits.WINDOW_MS,
     limit,
     skipSuccessfulRequests: failuresOnly,
     standardHeaders: "draft-8",
@@ -45,6 +45,8 @@ function limitBy(key: KeyFn, limit: number, { failuresOnly = false } = {}) {
 // users behind one IP (CGNAT); the per-account limits below are what actually stop code/password guessing.
 export const authIpLimit = limitBy(byIp, 100);
 export const refreshIpLimit = limitBy(byIp, 300);
+// Every check runs a query. Probes and monitors ask about once a minute or less, so only a flood reaches this.
+export const healthIpLimit = limitBy(byIp, 1000);
 
 // Only failed attempts count, so normal use never hits these.
 export const loginLimit = limitBy(byIdentifier, 10, { failuresOnly: true });
@@ -55,14 +57,22 @@ export const passwordChangeLimit = limitBy(byUser, 5, { failuresOnly: true });
 // Every request counts — each top-up start or verify calls the payment gateway. Shared by both routes, per account.
 export const walletPaymentLimit = limitBy(byUser, 60);
 
+// Per account. Each start opens a payment at the gateway; the app may check one several times until it clears.
+export const tripPaymentLimit = limitBy(byUser, 30);
+export const tripPaymentCheckLimit = limitBy(byUser, 200);
+
 // Every request counts — each one sends an SMS or email.
 export const otpSendLimit = limitBy(byIdentifier, 5);
 export const passwordForgotLimit = limitBy(byIdentifier, 5);
 
-// Per account. Every trip request counts: each one asks Google for the rider's route. Browsing and listing
-// only read the database, so their limit is just a flood guard.
+// Per account. Every trip request counts: each one reaches a driver. Browsing and listing only read the
+// database, so their limit is just a flood guard.
 export const tripRequestLimit = limitBy(byUser, 30);
 export const tripBrowseLimit = limitBy(byUser, 300);
+// Per IP, checked before the token is, like payoutIpLimit.
+export const tripQuoteIpLimit = limitBy(byIp, 1000);
+// Per account. The app asks for a price each time the rider moves a stop on the map; it only reads the database.
+export const tripQuoteLimit = limitBy(byUser, 300);
 // Drivers answering requests and reading their manifests: a flood guard, well above a busy morning's use.
 export const tripActionLimit = limitBy(byUser, 120);
 // Riders' apps share their location every few seconds while waiting on the day of a trip.
@@ -83,7 +93,16 @@ export const supportBrowseLimit = limitBy(byUser, 300);
 export const supportTicketLimit = limitBy(byUser, 10);
 // Per account. Chat messages (which can carry files), resolving and rating: well above a busy conversation.
 export const supportMessageLimit = limitBy(byUser, 120);
+// Per IP, checked before the token is. Generous for the same reason as authIpLimit: many users can share one IP.
+export const payoutIpLimit = limitBy(byIp, 1000);
+// Per IP, checked before the token is, like payoutIpLimit. The ways to pay and the bank list: a flood guard.
+export const paymentListIpLimit = limitBy(byIp, 1000);
 // Per account. Requesting or cancelling a payout touches the wallet/ledger: a tight guard above realistic use.
 export const payoutLimit = limitBy(byUser, 20);
+// Per account. Reading withdrawals (the app refreshes them while one is being sent) and staff deciding on payouts.
+export const payoutBrowseLimit = limitBy(byUser, 200);
 // Per account. The admin overview only reads the database: a flood guard for a page that runs several queries.
 export const overviewLimit = limitBy(byUser, 120);
+// Per account. Listing document types (the driver app reads it on every upload screen) and the admin edits to
+// them: a flood guard well above both.
+export const documentTypeLimit = limitBy(byUser, 300);

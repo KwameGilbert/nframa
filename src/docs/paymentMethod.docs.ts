@@ -11,7 +11,6 @@ import {
   updatePaymentMethodSchema,
 } from "../schemas/paymentMethod.schema.js";
 
-const TAG = "Payment methods";
 const NOT_FOUND = errorResponse(
   "No such payment method of yours",
   "Payment method not found: 5f0c9c1e-8d3a-4b7e-9a52-6a1f0f3b2c11",
@@ -20,10 +19,10 @@ const NOT_FOUND = errorResponse(
 registry.registerPath({
   method: "post",
   path: "/payment-methods",
-  tags: [TAG],
+  tags: ["Driver - Payment Methods", "Rider - Payment Methods"],
   summary: "Save a payment method",
   description:
-    "Riders and drivers save a card, a mobile money number or a bank account. Cards are only described (brand, last four digits, expiry) — never send a full card number or CVV, they're refused. It starts as `pending`; staff verify it for now, and the payment provider will once charging is integrated. Full numbers are stored but never returned: responses show them masked to the last four digits. Details can't be edited — remove it and save a new one, which has to be verified again. Saving the same one twice answers `409`.",
+    "Riders and drivers save a card, a mobile money number or a bank account (bankCode from GET /banks; any other answers `400`). Cards are only described (brand, last four digits, expiry) — never send a full card number or CVV, they're refused. It starts as `pending`; staff verify it for now, and the payment provider will once charging is integrated. Full numbers are stored but never returned: responses show them masked to the last four digits. Details can't be edited — remove it and save a new one, which has to be verified again. Saving the same one twice answers `409`.",
   request: { body: { content: { "application/json": { schema: createPaymentMethodSchema } } } },
   responses: {
     201: successResponse("Payment method saved successfully", paymentMethodResponseSchema),
@@ -39,7 +38,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/payment-methods",
-  tags: [TAG],
+  tags: ["Driver - Payment Methods", "Rider - Payment Methods"],
   summary: "List my payment methods",
   description: "Your own, primary first, then newest.",
   request: { query: listPaymentMethodsQuerySchema },
@@ -51,7 +50,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/payment-methods/{id}",
-  tags: [TAG],
+  tags: ["Driver - Payment Methods", "Rider - Payment Methods"],
   summary: "Get one of my payment methods",
   request: { params: paymentMethodParamsSchema },
   responses: {
@@ -63,7 +62,7 @@ registry.registerPath({
 registry.registerPath({
   method: "patch",
   path: "/payment-methods/{id}",
-  tags: [TAG],
+  tags: ["Driver - Payment Methods", "Rider - Payment Methods"],
   summary: "Rename a payment method or make it my primary one",
   description:
     "Only the label and the primary flag can change. Only a verified method can be primary, and there is one primary per person.",
@@ -84,7 +83,7 @@ registry.registerPath({
 registry.registerPath({
   method: "delete",
   path: "/payment-methods/{id}",
-  tags: [TAG],
+  tags: ["Driver - Payment Methods", "Rider - Payment Methods"],
   summary: "Remove a payment method",
   description: "Permanently deletes the record. A payout method that uses it is removed too.",
   request: { params: paymentMethodParamsSchema },
@@ -97,7 +96,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/admin/payment-methods",
-  tags: [TAG],
+  tags: ["Admin - Payment Methods"],
   summary: "List everyone's payment methods",
   description: "Needs users: read. Numbers are masked here too.",
   request: { query: adminListPaymentMethodsQuerySchema },
@@ -109,7 +108,7 @@ registry.registerPath({
 registry.registerPath({
   method: "patch",
   path: "/admin/payment-methods/{id}",
-  tags: [TAG],
+  tags: ["Admin - Payment Methods"],
   summary: "Verify, reject or reset a payment method",
   description:
     "Needs users: update. `verified` makes it the person's primary if they have none; anything else clears its primary flag.",
@@ -126,7 +125,7 @@ registry.registerPath({
 registry.registerPath({
   method: "delete",
   path: "/admin/payment-methods/{id}",
-  tags: [TAG],
+  tags: ["Admin - Payment Methods"],
   summary: "Remove anyone's payment method",
   description: "Needs users: delete. Same permanent delete as the owner's.",
   request: { params: paymentMethodParamsSchema },

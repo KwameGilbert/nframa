@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { constants } from "../config/constants/index.js";
 import { authenticate } from "../middlewares/authenticate.js";
 import { requirePermission } from "../middlewares/authorize.js";
 import { reportLimit } from "../middlewares/rateLimit.js";
@@ -14,7 +15,6 @@ import {
   withdrawReport,
 } from "../controllers/report.controller.js";
 import {
-  MAX_REPORT_EVIDENCE,
   adminListReportsQuerySchema,
   createReportSchema,
   listMyReportsQuerySchema,
@@ -32,7 +32,7 @@ reportRouter.post(
   "/trips/:tripId/reports",
   authenticate,
   reportLimit,
-  uploadImages("evidence", MAX_REPORT_EVIDENCE),
+  uploadImages("evidence", constants.uploads.MAX_REPORT_EVIDENCE),
   validate({ params: tripReportsParamsSchema, body: createReportSchema }),
   createReport,
 );

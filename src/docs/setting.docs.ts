@@ -15,7 +15,7 @@ const notFound = errorResponse("Setting not found", "Setting not found: fares.ba
 registry.registerPath({
   method: "get",
   path: "/settings",
-  tags: ["Settings"],
+  tags: ["Admin - Settings"],
   summary: "List settings",
   description: "Every setting, ordered by key. Needs settings: read.",
   security: [{ bearerAuth: [] }],
@@ -29,7 +29,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/settings",
-  tags: ["Settings"],
+  tags: ["Admin - Settings"],
   summary: "Create a setting",
   description:
     "value must match type. The key and type can't be changed later — delete and recreate the setting instead. Needs settings: create.",
@@ -56,7 +56,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/settings/{key}",
-  tags: ["Settings"],
+  tags: ["Admin - Settings"],
   summary: "Get a setting with its change history",
   description:
     "The setting, plus `history`: its most recent changes, newest first, each naming who made it and what the setting looked like before and after. The history is read from the audit trail, so it starts where activity logging did and covers only changes that went through — refused attempts never appear. Use historyLimit to ask for more or fewer entries. Needs settings: read.",
@@ -77,7 +77,7 @@ registry.registerPath({
 registry.registerPath({
   method: "patch",
   path: "/settings/{key}",
-  tags: ["Settings"],
+  tags: ["Admin - Settings"],
   summary: "Update a setting's value and/or description",
   description:
     "Send value, description, or both. value must match the setting's type. Send description: null to clear it. Needs settings: update.",
@@ -103,7 +103,7 @@ registry.registerPath({
 registry.registerPath({
   method: "delete",
   path: "/settings/{key}",
-  tags: ["Settings"],
+  tags: ["Admin - Settings"],
   summary: "Delete a setting",
   description: "Needs settings: delete.",
   security: [{ bearerAuth: [] }],

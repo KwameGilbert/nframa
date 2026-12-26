@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PAYMENT_WAYS, payingFields } from "./payment.schema.js";
 
 export const TRANSACTION_TYPES = [
   "topup",
@@ -21,7 +22,7 @@ export type TransactionStatus = (typeof TRANSACTION_STATUSES)[number];
 
 export const transactionTypeSchema = z.enum(TRANSACTION_TYPES).meta({
   description:
-    "topup: money added through a payment gateway; tripCharge / waitCharge: a trip's fare and wait time; driverEarning: a driver's share of a trip; refund: money returned; tip: a rider's tip to a driver (a debit on the rider's wallet and a credit on the driver's); platformFee: the platform's cut of a trip (platform account only); payout: money paid out to a driver's payout method; adjustmentCredit / adjustmentDebit: a correction made by an admin",
+    "topup: money added through a payment gateway; tripCharge / waitCharge: a trip's fare and wait time; driverEarning: a driver's share of a trip; refund: money returned; tip: a rider's tip to a driver (a debit on the rider's wallet and a credit on the driver's); platformFee: the platform's cut of a trip (platform account only); payout: money withdrawn to a rider's or driver's own account; adjustmentCredit / adjustmentDebit: a correction made by an admin, or a withdrawal the bank sent back",
   example: "topup",
 });
 
@@ -45,6 +46,7 @@ export const topUpSchema = z.object({
         "GHS to add, at most 2 decimal places, within the wallet.minTopUp and wallet.maxTopUp settings",
       example: 50,
     }),
+  ...payingFields,
 });
 
 export type TopUpInput = z.infer<typeof topUpSchema>;
@@ -55,7 +57,7 @@ export const topUpReferenceParamsSchema = z.object({
     .trim()
     .min(1)
     .max(100)
-    .meta({ description: "The top-up's reference", example: "NF-3f9a1c0b7d2e4a6f8b1c" }),
+    .meta({ description: "The top-up's reference", example: "nf3f9a1c0b7d2e4a6f8b1c2d3e" }),
 });
 
 export const listTransactionsQuerySchema = z.object({
@@ -81,14 +83,23 @@ export const webhookParamsSchema = z.object({
 export const paystackEventSchema = z.looseObject({
   event: z.string().meta({ example: "charge.success" }),
   data: z.looseObject({
-    reference: z.string().optional().meta({ example: "NF-3f9a1c0b7d2e4a6f8b1c" }),
+    reference: z.string().optional().meta({ example: "nf3f9a1c0b7d2e4a6f8b1c2d3e" }),
+  }),
+});
+
+// Only what the callback reads. The same for payments and withdrawals; Hubtel sends more, which is let through untouched.
+export const hubtelCallbackSchema = z.looseObject({
+  ResponseCode: z.string().meta({ example: "0000" }),
+  Data: z.looseObject({
+    ClientReference: z.string().min(1).max(100).meta({ example: "nf3f9a1c0b7d2e4a6f8b1c2d3e" }),
   }),
 });
 
 export const walletResponseSchema = z.object({
   balance: moneySchema.meta({ description: "Money in the wallet, in GHS", example: 120.5 }),
   heldAmount: moneySchema.meta({
-    description: "Part of the balance reserved for accepted trips that haven't been charged yet",
+    description:
+      "Part of the balance reserved for trips that are accepted, or already paid for directly, and haven't been charged yet",
     example: 20,
   }),
   availableBalance: moneySchema.meta({
@@ -109,6 +120,27 @@ export const walletResponseSchema = z.object({
     description: "When the earliest held credit is due for release; null when nothing is on hold",
   }),
   currency: z.literal("GHS"),
+  topUp: z
+    .object({
+      minimumAmount: moneySchema.meta({ example: 5 }),
+      maximumAmount: moneySchema.meta({ example: 5000 }),
+    })
+    .meta({ description: "The least and most that can be added at once" }),
+  withdrawal: z
+    .object({
+      minimumAmount: moneySchema.meta({ example: 5 }),
+      automaticLimit: moneySchema.meta({
+        description: "Sent straight away up to this much in 24 hours; more waits for staff",
+        example: 200,
+      }),
+      fees: z
+        .object({
+          mobileMoney: moneySchema.meta({ example: 1 }),
+          bankAccount: moneySchema.meta({ example: 8 }),
+        })
+        .meta({ description: "Taken out of the amount withdrawn" }),
+    })
+    .meta({ description: "Limits and fees for a rider's withdrawal or a driver's payout" }),
 });
 
 export const transactionResponseSchema = z.object({
@@ -128,7 +160,7 @@ export const transactionResponseSchema = z.object({
   }),
   providerReference: z.string().nullable().meta({
     description: "The payment provider's reference (a top-up's reference)",
-    example: "NF-3f9a1c0b7d2e4a6f8b1c",
+    example: "nf3f9a1c0b7d2e4a6f8b1c2d3e",
   }),
   tripId: z.uuid().nullable().meta({ description: "The trip it belongs to, for trip money" }),
   balanceAfter: z.number().nullable().meta({
@@ -136,7 +168,8 @@ export const transactionResponseSchema = z.object({
     example: 170.5,
   }),
   metadata: z.record(z.string(), z.unknown()).nullable().meta({
-    description: "Extra detail, e.g. failureReason when a top-up failed",
+    description:
+      "Extra detail, e.g. failureReason when a top-up failed, or tripIds when a top-up is a direct payment for trips",
   }),
   availableAt: z.iso.datetime().nullable().meta({
     description:
@@ -159,9 +192,11 @@ export const transactionListResponseSchema = z.object({
 });
 
 export const topUpResponseSchema = z.object({
-  reference: z.string().meta({ example: "NF-3f9a1c0b7d2e4a6f8b1c" }),
-  authorizationUrl: z.url().meta({
-    description: "The payment gateway's checkout page to open for the rider",
+  reference: z.string().meta({ example: "nf3f9a1c0b7d2e4a6f8b1c2d3e" }),
+  method: z.enum(PAYMENT_WAYS).meta({ description: "How it's being paid", example: "page" }),
+  authorizationUrl: z.url().nullable().meta({
+    description:
+      "The payment gateway's checkout page to open for the rider; null for a prompt, which they approve on their phone",
     example: "https://checkout.paystack.com/0peioxfhpn",
   }),
   accessCode: z.string().nullable().meta({

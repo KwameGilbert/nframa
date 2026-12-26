@@ -51,8 +51,25 @@ interface Mail {
   body: string;
 }
 
+const pending = new Set<Promise<void>>();
+
+// Resolves once every email started so far is sent. The process waits on this before it exits.
+export async function flushEmails() {
+  await Promise.all([...pending]);
+}
+
+function track(sending: Promise<void>): Promise<void> {
+  const tracked = sending.finally(() => pending.delete(tracked));
+  pending.add(tracked);
+  return tracked;
+}
+
+function notifyUser(userId: string, build: (name: string) => Mail) {
+  return track(emailUser(userId, build));
+}
+
 // `name` is the account's first name, already escaped.
-async function notifyUser(userId: string, build: (name: string) => Mail) {
+async function emailUser(userId: string, build: (name: string) => Mail) {
   try {
     const user = await userModel.findById(userId);
     if (!user?.email) return;
@@ -225,6 +242,38 @@ export function sendPaymentMethodReviewEmail(
   );
 }
 
+// How a withdrawal ended. The person's own number is shown only as the label they gave it.
+export function sendPayoutEmail(
+  userId: string,
+  payout: {
+    status: string;
+    amount: number;
+    fee: number;
+    note: string | null;
+    destination: { displayName: string } | null;
+  },
+) {
+  const amount = money(payout.amount, "GHS");
+  return notifyUser(userId, (name) => {
+    if (payout.status === "paid") {
+      const to = escapeHtml(payout.destination?.displayName ?? "your account");
+      const fee = payout.fee > 0 ? ` The transfer fee was ${money(payout.fee, "GHS")}.` : "";
+      return {
+        subject: "Your Nframa withdrawal was sent",
+        heading: "Withdrawal sent",
+        body: `<p>Hi ${name}, we sent ${money(payout.amount - payout.fee, "GHS")} to <strong>${to}</strong>.${fee}</p>${NOT_YOU}`,
+      };
+    }
+    const why =
+      payout.status === "rejected" && payout.note ? `<p>${escapeHtml(payout.note)}</p>` : "";
+    return {
+      subject: "Your Nframa withdrawal didn't go through",
+      heading: "Withdrawal not sent",
+      body: `<p>Hi ${name}, your withdrawal of ${amount} didn't go through. The money is back in your wallet.</p>${why}`,
+    };
+  });
+}
+
 // Where a driver's earnings go is the thing an account thief changes first.
 export function sendPayoutMethodEmail(userId: string, label: string, action: "added" | "removed") {
   return notifyUser(userId, (name) => ({
@@ -325,8 +374,8 @@ export function sendTripEmail(
           subject: "You were marked as a no-show",
           heading: "No-show reported",
           body:
-            `${hi}your driver reported that you didn't show up for this trip. You weren't charged.</p>` +
-            tripSummary(trip),
+            `${hi}your driver came to the pickup and reported that you didn't show up for this trip. A booked seat isn't refunded.</p>` +
+            `${tripSummary(trip)}<p>Total charged: ${money(trip.totalAmount)}</p>`,
         };
       case "completedRider":
         return {
@@ -414,9 +463,7 @@ export function sendReportEmail(
           heading: "Report received",
           body:
             `<p>Hi ${name}, we received your report and our team will look into it. We'll email you as it moves forward.</p>` +
-            (options.urgent
-              ? "<p>If you are in danger right now, call 112 or use the SOS button in the app.</p>"
-              : ""),
+            (options.urgent ? "<p>If you are in danger right now, call 112.</p>" : ""),
         };
       case "underReview":
         return {

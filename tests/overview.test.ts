@@ -47,7 +47,6 @@ describe("GET /admin/overview", () => {
       "activeRiders",
       "activeCarOwners",
       "tripsToday",
-      "openIncidents",
       "pendingVerification",
       "openTickets",
     ]) {

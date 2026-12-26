@@ -2,9 +2,13 @@ import { Router } from "express";
 import { authenticate } from "../middlewares/authenticate.js";
 import { requirePermission } from "../middlewares/authorize.js";
 import { validate } from "../middlewares/validate.js";
+import { documentTypeLimit } from "../middlewares/rateLimit.js";
 import { uploadSingleFile } from "../middlewares/upload.js";
 import {
   listDocumentTypes,
+  createDocumentType,
+  updateDocumentType,
+  deleteDocumentType,
   uploadVerificationDocument,
   getDriverDocuments,
   updateDocumentStatus,
@@ -18,13 +22,52 @@ import {
   documentIdParamsSchema,
   updateDocumentStatusSchema,
   updateDriverVerificationStatusSchema,
+  listDocumentTypesQuerySchema,
+  createDocumentTypeSchema,
+  updateDocumentTypeSchema,
+  documentTypeParamsSchema,
 } from "../schemas/verification.schema.js";
 import { driverProfileParamsSchema } from "../schemas/driverProfile.schema.js";
 
 export const verificationRouter = Router();
 
-// Reference data for the upload UI — any signed-in user (any role) can list it.
-verificationRouter.get("/document-types", authenticate, listDocumentTypes);
+// Reference data for the upload UI — any signed-in user (any role) can list it. includeRemoved needs
+// verification: read, checked in the controller since it depends on the query.
+verificationRouter.get(
+  "/document-types",
+  authenticate,
+  documentTypeLimit,
+  validate({ query: listDocumentTypesQuerySchema }),
+  listDocumentTypes,
+);
+
+// Admins manage which documents drivers are asked for.
+verificationRouter.post(
+  "/document-types",
+  authenticate,
+  documentTypeLimit,
+  requirePermission("verification", "create"),
+  validate({ body: createDocumentTypeSchema }),
+  createDocumentType,
+);
+
+verificationRouter.patch(
+  "/document-types/:documentTypeId",
+  authenticate,
+  documentTypeLimit,
+  requirePermission("verification", "update"),
+  validate({ params: documentTypeParamsSchema, body: updateDocumentTypeSchema }),
+  updateDocumentType,
+);
+
+verificationRouter.delete(
+  "/document-types/:documentTypeId",
+  authenticate,
+  documentTypeLimit,
+  requirePermission("verification", "delete"),
+  validate({ params: documentTypeParamsSchema }),
+  deleteDocumentType,
+);
 
 // Driver uploads verification document as multipart/form-data (field name "file"). express.json() (in
 // app.ts) skips non-JSON bodies, so uploadSingleFile is what actually parses this request and fills

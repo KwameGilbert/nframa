@@ -1,18 +1,16 @@
 import type { Knex } from "knex";
+import { constants } from "../config/constants/index.js";
 import db from "../database/knex.js";
 import { toTransaction, type Transaction } from "../models/transaction.model.js";
+import type { Payout } from "../models/payout.model.js";
+import { staffPayoutView } from "./payout.service.js";
 import type {
   FinanceOverview,
   ListFinancePayoutsQuery,
   ListFinanceTransactionsQuery,
   ListFinanceWalletsQuery,
 } from "../schemas/finance.schema.js";
-
-// Days are UTC calendar days, as on the overview.
-const TODAY = `(now() AT TIME ZONE 'UTC')::date`;
-const DAY_OF = (column: string) => `("${column}" AT TIME ZONE 'UTC')::date`;
-
-const CASH_FLOW_DAYS = 7;
+import { dayOf, TODAY } from "../utils/utcDays.js";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -93,11 +91,11 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
   ] = await Promise.all([
     db.raw<{ rows: OverviewRow[] }>(`
       WITH charges AS (
-        SELECT "amount", ${DAY_OF("createdAt")} AS day FROM "transactions"
+        SELECT "amount", ${dayOf("createdAt")} AS day FROM "transactions"
         WHERE "type" IN ('tripCharge', 'waitCharge') AND "status" = 'success'
       ),
       fees AS (
-        SELECT "amount", ${DAY_OF("createdAt")} AS day FROM "transactions"
+        SELECT "amount", ${dayOf("createdAt")} AS day FROM "transactions"
         WHERE "account" = 'platform' AND "type" = 'platformFee' AND "status" = 'success'
       ),
       owed AS (
@@ -127,13 +125,13 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
       SELECT
         to_char(d.day, 'YYYY-MM-DD') AS "date",
         (SELECT coalesce(sum("amount"), 0) FROM "transactions"
-          WHERE "type" = 'topup' AND "status" = 'success' AND ${DAY_OF("updatedAt")} = d.day)::float8 AS "inflow",
+          WHERE "type" = 'topup' AND "status" = 'success' AND ${dayOf("updatedAt")} = d.day)::float8 AS "inflow",
         (SELECT coalesce(sum("amount"), 0) FROM "transactions"
-          WHERE "type" = 'payout' AND "status" = 'success' AND ${DAY_OF("updatedAt")} = d.day)::float8 AS "outflow"
+          WHERE "type" = 'payout' AND "status" = 'success' AND ${dayOf("updatedAt")} = d.day)::float8 AS "outflow"
       FROM generate_series(${TODAY} - (?::int - 1), ${TODAY}, interval '1 day') AS d(day)
       ORDER BY d.day
       `,
-      [CASH_FLOW_DAYS],
+      [constants.payments.CASH_FLOW_DAYS],
     ),
   ]);
 
@@ -326,14 +324,7 @@ export async function listFinanceWallets({
 
 // ---- Payouts ----
 
-interface PayoutRow extends OwnerRow {
-  id: string;
-  driverUserId: string;
-  payoutMethodId: string | null;
-  amount: string;
-  paymentType: string | null;
-  paymentDisplayName: string | null;
-}
+type PayoutRow = Payout & OwnerRow;
 
 export async function listFinancePayouts({
   page,
@@ -344,7 +335,7 @@ export async function listFinancePayouts({
   to,
 }: ListFinancePayoutsQuery) {
   const filtered = () => {
-    const q = db("payouts as p").join("users as u", "u.id", "p.driverUserId");
+    const q = db("payouts as p").join("users as u", "u.id", "p.userId");
     if (status) q.where("p.status", status);
     if (from) q.where("p.createdAt", ">=", from);
     if (to) q.where("p.createdAt", "<=", to);
@@ -358,14 +349,7 @@ export async function listFinancePayouts({
       db.raw(`coalesce(sum(p."amount"), 0)::float8 as amount`),
     ) as Promise<{ total: number; amount: number }>,
     filtered()
-      .leftJoin("payoutMethods as pm", "pm.id", "p.payoutMethodId")
-      .leftJoin("paymentMethods as pay", "pay.id", "pm.paymentMethodId")
-      .select(
-        "p.*",
-        ...OWNER_COLUMNS,
-        "pay.type as paymentType",
-        "pay.displayName as paymentDisplayName",
-      )
+      .select("p.*", ...OWNER_COLUMNS)
       // Oldest first: the queue is worked from the front.
       .orderBy([
         { column: "p.createdAt", order: "asc" },
@@ -377,17 +361,25 @@ export async function listFinancePayouts({
 
   return {
     items: rows.map((row) => {
-      const { rest, owner } = splitOwner(row.driverUserId, row);
-      const { paymentType, paymentDisplayName, ...payout } = rest;
+      const { rest, owner } = splitOwner(row.userId, row);
+      const payout = staffPayoutView({
+        ...rest,
+        amount: Number(rest.amount),
+        fee: Number(rest.fee),
+      });
       const { id, fullName, email, phoneCountryCode, phoneNumber } = owner;
+      const { destination, payoutMethodId } = payout;
       return {
         ...payout,
-        amount: Number(payout.amount),
+        user: owner,
+        // The names the admin app read before riders could withdraw.
+        driverUserId: payout.userId,
         driver: { id, fullName, email, phoneCountryCode, phoneNumber },
-        payoutMethod:
-          payout.payoutMethodId && paymentType
-            ? { id: payout.payoutMethodId, type: paymentType, displayName: paymentDisplayName! }
-            : null,
+        payoutMethod: destination && {
+          id: payoutMethodId,
+          type: destination.type,
+          displayName: destination.displayName,
+        },
       };
     }),
     pagination: pagination(page, limit, summary.total),

@@ -1,3 +1,5 @@
+import { constants } from "../config/constants/index.js";
+
 // Turns a support search box query into SQL. Pure: no database access, so the parsing is unit-tested on its own.
 
 export interface SearchTerms {
@@ -48,9 +50,6 @@ export interface Clause {
   weight: number;
 }
 
-const FUZZY_MIN_LENGTH = 4;
-const FUZZY_THRESHOLD = 0.5;
-
 // Each way a ticket can match, with how much it counts towards relevance. Staff also match on the raiser and the
 // assignee, and on notes and deleted messages; a raiser only on their tickets' own public, undeleted messages.
 export function searchClauses(terms: SearchTerms, staff: boolean): Clause[] {
@@ -76,10 +75,10 @@ export function searchClauses(terms: SearchTerms, staff: boolean): Clause[] {
     { sql: `t.code ILIKE ?`, bindings: [terms.like], weight: 10 },
     { sql: `t.subject ILIKE ?`, bindings: [terms.like], weight: 10 },
   );
-  const fuzzy = terms.q.length >= FUZZY_MIN_LENGTH;
+  const fuzzy = terms.q.length >= constants.support.FUZZY_MIN_LENGTH;
   if (fuzzy) {
     clauses.push({
-      sql: `word_similarity(?, t.subject) >= ${FUZZY_THRESHOLD}`,
+      sql: `word_similarity(?, t.subject) >= ${constants.support.FUZZY_THRESHOLD}`,
       bindings: [terms.q],
       weight: 10,
     });
@@ -89,7 +88,7 @@ export function searchClauses(terms: SearchTerms, staff: boolean): Clause[] {
   const people = [`u."fullName" ILIKE ?`, `u.email ILIKE ?`];
   const bindings = [terms.like, terms.like];
   if (fuzzy) {
-    people.push(`word_similarity(?, u."fullName") >= ${FUZZY_THRESHOLD}`);
+    people.push(`word_similarity(?, u."fullName") >= ${constants.support.FUZZY_THRESHOLD}`);
     bindings.push(terms.q);
   }
   if (terms.phone) {

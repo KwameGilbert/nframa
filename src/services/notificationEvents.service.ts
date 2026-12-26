@@ -102,7 +102,7 @@ export function notifyTrip(
       case "noShow":
         return {
           title: "Marked as a no-show",
-          body: `Your driver reported that you didn't show up for your trip on ${when(trip)}. You weren't charged.`,
+          body: `Your driver reported that you didn't show up for your trip on ${when(trip)}. A booked seat isn't refunded.`,
           data,
         };
     }
@@ -304,6 +304,34 @@ export function notifyPayout(userId: string, action: "added" | "removed") {
       (action === "added"
         ? "A payout method was added to your Nframa account. "
         : "A payout method was removed from your Nframa account. ") + NOT_YOU,
+  });
+}
+
+// How a withdrawal ended. Never the staff note, or where the money went.
+export function notifyPayoutResult(
+  userId: string,
+  payout: { id: string; status: string; amount: number; fee: number },
+) {
+  const data = { payoutId: payout.id };
+  return payout.status === "paid"
+    ? deliverNotification(userId, "payout.paid", {
+        title: "Withdrawal sent",
+        body: `${money(payout.amount - payout.fee)} was sent to your account.`,
+        data,
+      })
+    : deliverNotification(userId, "payout.failed", {
+        title: "Withdrawal didn't go through",
+        body: `Your withdrawal of ${money(payout.amount)} wasn't sent. The money is back in your wallet.`,
+        data,
+      });
+}
+
+// Every admin who can read payouts (or finance, for payments), about money no gateway can say the end of.
+export function notifyMoneyDesk(kind: "withdrawals" | "payments", count: number) {
+  const what = `${count} ${count === 1 ? kind.slice(0, -1) : kind}`;
+  return deliverToDesk(kind === "withdrawals" ? "payouts" : "finance", "finance.deskAlert", {
+    title: `${what} need${count === 1 ? "s" : ""} checking`,
+    body: "There's still no clear result after days. Check with the payment gateway.",
   });
 }
 

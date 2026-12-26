@@ -15,14 +15,16 @@ type Raiser = { id: string; fullName: string; phoneNumber: string };
 let agent: { userId: string; token: string; fullName: string };
 let rider: { userId: string; token: string };
 let raiser: Raiser;
+let writer: Raiser;
 let categoryId: string;
 
 beforeAll(async () => {
   const superAdmin = await loginAsSuperAdmin();
   let category;
-  [agent, rider, raiser, category] = await Promise.all([
+  [agent, rider, raiser, writer, category] = await Promise.all([
     createSignedInAdmin(superAdmin.token, { support: { read: true, update: true } }),
     signUpByPhone("rider"),
+    createPhoneAccount(superAdmin.token, "rider"),
     createPhoneAccount(superAdmin.token, "rider"),
     seedCategory(),
   ]);
@@ -83,25 +85,26 @@ describe("staff search", () => {
   });
 
   it("matches word starts and stems in messages, with a plain snippet", async () => {
+    // An account and subjects of their own: 5 letters can happen to resemble a made-up word in another ticket's subject.
     const word = uniqueWord();
-    const ticket = await ticketOf();
+    const ticket = await ticketOf({ subject: "Help" }, writer.id);
     const message = await seedMessage(ticket.id, {
       senderSide: "user",
       body: `I was ${word} charged twice for the trip`,
     });
 
-    const byPrefix = await staffSearch(word.slice(0, 5));
+    const byPrefix = await staffSearch(word.slice(0, 5), writer.id);
     expect(ids(byPrefix)).toEqual([ticket.id]);
     expect(byPrefix[0].matchedMessage).toMatchObject({ seq: message.seq, internal: false });
     expect(byPrefix[0].matchedMessage!.snippet).toContain(word);
     expect(byPrefix[0].matchedMessage!.snippet).not.toMatch(/<b>|<\/b>/);
-    expect(ids(await staffSearch(`${word} charges`))).toEqual([ticket.id]);
+    expect(ids(await staffSearch(`${word} charges`, writer.id))).toEqual([ticket.id]);
 
     // The stemmer turns a prefix ending in y into i ("kwxly" to "kwxli"), which alone would miss "kwxlyabc".
-    const yWord = `${word.slice(0, 4)}y${uniqueWord(5)}`;
-    const other = await ticketOf();
+    const yWord = `${uniqueWord(4)}y${uniqueWord(5)}`;
+    const other = await ticketOf({ subject: "Help" }, writer.id);
     await seedMessage(other.id, { body: `About ${yWord}` });
-    expect(ids(await staffSearch(yWord.slice(0, 5)))).toEqual([other.id]);
+    expect(ids(await staffSearch(yWord.slice(0, 5), writer.id))).toEqual([other.id]);
   });
 
   it("forgives a typo in the subject from 4 characters on", async () => {

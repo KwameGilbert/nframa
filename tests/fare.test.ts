@@ -131,7 +131,7 @@ describe("POST /fares/estimate", () => {
 
 // Stubs the settings the endpoint reads, so it's sequential: the stub is visible to every request.
 describe("POST /fares/estimate with known settings", { concurrent: false }, () => {
-  it("uses them, including the wait past the grace period", async () => {
+  it("uses them, and leaves waiting free while wait charges are off", async () => {
     const rider = await signUpByPhone("rider");
     const spy = vi
       .spyOn(settingModel, "getValues")
@@ -146,10 +146,10 @@ describe("POST /fares/estimate with known settings", { concurrent: false }, () =
       expectStatus(res, 200);
       const { distanceMeters, durationSeconds, breakdown } = res.body.data;
       const km = distanceMeters / 1000;
-      const fare = roundMoney(5 + km * 2 + (durationSeconds / 60) * 0.5 + 2);
+      const fare = roundMoney(5 + km * 2 + (durationSeconds / 60) * 0.5);
       expect(breakdown).toMatchObject({
         base: 5,
-        wait: 2,
+        wait: 0,
         fare,
         platformFee: roundMoney(fare * 0.1),
         bookingFee: 1,

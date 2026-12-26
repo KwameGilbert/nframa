@@ -184,11 +184,7 @@ jobs:
           BOOTSTRAP_ADMIN_PASSWORD=${BOOTSTRAP_ADMIN_PASSWORD}
           EOF
 
-      - name: Migrate and seed with the migration image
-        run: |
-          docker run --rm --network host --env-file ci.env nframa-api-migrate:ci
-          docker run --rm --network host --env-file ci.env nframa-api-migrate:ci pnpm seed
-
+      # On an empty database: the server image has to migrate it before the server starts.
       - name: Start the server image
         run: docker run -d --name api --network host --env-file ci.env nframa-api:ci
 
@@ -202,6 +198,13 @@ jobs:
           done
           echo "Container never became healthy (last status: $status)"
           exit 1
+
+      # The migration image must agree with what the server image already applied: nothing left to run, no name clash.
+      - name: Seed with the migration image
+        run: |
+          docker run --rm --network host --env-file ci.env nframa-api-migrate:ci | tee migrate.log
+          grep -q "Already up to date" migrate.log
+          docker run --rm --network host --env-file ci.env nframa-api-migrate:ci pnpm seed
 
       # Signing in touches the database, bcrypt and token signing: the built server works end to end, not just /health.
       - name: Smoke test
@@ -293,7 +296,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-      # The matching migration image, run before deploying the server image of the same sha.
+      # The matching migration image, for running migrations or the seed by hand.
       - uses: docker/build-push-action@v7
         with:
           context: .

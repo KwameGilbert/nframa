@@ -1,15 +1,5 @@
 import { z } from "zod";
-
-export const SOS_INCIDENT_STATUSES = [
-  "triggered",
-  "underReview",
-  "servicesContacted",
-  "resolved",
-  "cancelledByUser",
-  "cancelledByAdmin",
-] as const;
-
-export type SosIncidentStatus = (typeof SOS_INCIDENT_STATUSES)[number];
+import { constants } from "../config/constants/index.js";
 
 const latitudeSchema = z
   .number()
@@ -80,7 +70,7 @@ export const adminCancelSosSchema = z
 export type AdminCancelSosInput = z.infer<typeof adminCancelSosSchema>;
 
 export const listSosIncidentsQuerySchema = z.object({
-  status: z.enum(SOS_INCIDENT_STATUSES).optional(),
+  status: z.enum(constants.sos.SOS_INCIDENT_STATUSES).optional(),
   userId: z.uuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -99,7 +89,7 @@ const incidentFields = z.object({
   userId: z.uuid(),
   tripId: z.uuid().nullable(),
   role: z.enum(["rider", "driver"]),
-  status: z.enum(SOS_INCIDENT_STATUSES).meta({
+  status: z.enum(constants.sos.SOS_INCIDENT_STATUSES).meta({
     description:
       "triggered: raised, nobody has looked yet; underReview: operations is on it; servicesContacted: police/ambulance (112) have been called; resolved: closed by operations; cancelledByUser: the person cancelled before services were contacted; cancelledByAdmin: operations called the alert off (a false alarm or duplicate). The last three, with resolved, are final",
   }),
