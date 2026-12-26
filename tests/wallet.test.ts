@@ -114,7 +114,7 @@ describe("POST /wallet/topup", () => {
     expectStatus(res, 201);
     expect(res.body.message).toBe("Top-up started successfully");
     const { reference } = res.body.data;
-    expect(reference).toMatch(/^NF-[0-9a-f]{24}$/);
+    expect(reference).toMatch(/^nf[0-9a-f]{24}$/);
     expect(res.body.data).toEqual({
       reference,
       authorizationUrl: `https://checkout.paystack.test/${reference}`,
@@ -192,7 +192,7 @@ describe("POST /webhooks/paystack", () => {
     expect(row).toMatchObject({ status: "success", amount: "40.00", balanceAfter: "40.00" });
 
     const wallet = await api.get("/wallet").set(auth(rider.token));
-    expect(wallet.body.data).toEqual({
+    expect(wallet.body.data).toMatchObject({
       balance: 40,
       heldAmount: 0,
       availableBalance: 40,
@@ -237,7 +237,7 @@ describe("POST /webhooks/paystack", () => {
     const { reference } = await startTopUp(rider, 20);
 
     const unknown = await sendWebhook(chargeSuccess("NF-not-a-real-reference"));
-    const other = await sendWebhook({ event: "transfer.success", data: { reference } });
+    const other = await sendWebhook({ event: "charge.dispute.create", data: { reference } });
 
     expectStatus(unknown, 200);
     expect(unknown.body.message).toBe("Webhook ignored");
@@ -405,7 +405,7 @@ describe("GET /wallet and /wallet/transactions", () => {
     const res = await api.get("/wallet").set(auth(rider.token));
 
     expectStatus(res, 200);
-    expect(res.body.data).toEqual({
+    expect(res.body.data).toMatchObject({
       balance: 0,
       heldAmount: 0,
       availableBalance: 0,

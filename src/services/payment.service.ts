@@ -25,6 +25,28 @@ export interface PaymentCheck {
   currency: string;
 }
 
+// Money going out, to a person's mobile money or bank account.
+export interface StartTransferInput {
+  // Ours, unique per transfer. Never reused: it's what stops a transfer being paid twice.
+  reference: string;
+  amountPesewas: number;
+  recipient: {
+    type: "mobile_money" | "bank_account";
+    name: string;
+    // The payment method's saved details (network and phoneNumber, or bankCode and accountNumber).
+    details: Record<string, unknown>;
+  };
+  reason: string;
+}
+
+export interface TransferCheck {
+  // success and failed are final, except that a success can turn into failed when the bank sends the money back.
+  // notFound: the gateway has no such transfer (yet).
+  status: "success" | "failed" | "pending" | "notFound";
+  // Why it failed, in the gateway's words.
+  reason?: string;
+}
+
 export interface PaymentWebhook {
   rawBody?: Buffer;
   headers: IncomingHttpHeaders;
@@ -41,8 +63,11 @@ export interface PaymentProvider {
   startPayment(input: StartPaymentInput): Promise<StartedPayment>;
   // Asks the gateway itself: the only thing that ever credits a wallet.
   checkPayment(reference: string): Promise<PaymentCheck>;
-  // Refuses a forged call (401) or a malformed one (400), then returns the reference of the payment to check, or
-  // undefined for an event that doesn't matter. The event's own status and amount are never trusted.
+  // Sends money out. Answers failed only when it's certain nothing was sent; throws when it can't tell.
+  startTransfer(input: StartTransferInput): Promise<TransferCheck>;
+  checkTransfer(reference: string): Promise<TransferCheck>;
+  // Refuses a forged call (401) or a malformed one (400), then returns our reference for the payment or transfer to
+  // check, or undefined for an event that doesn't matter. The event's own status and amount are never trusted.
   readWebhook(webhook: PaymentWebhook): string | undefined;
 }
 

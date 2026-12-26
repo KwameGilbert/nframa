@@ -2,12 +2,10 @@
 
 Things we decided to leave out for now, so they aren't forgotten. When one is picked up again, move its entry into a plan and delete it here.
 
-| Feature                      | Parked on  | State                                  |
-| ---------------------------- | ---------- | -------------------------------------- |
-| Waiting charges              | 2026-12-25 | Built, switched off                    |
-| Mobile money prompt on phone | 2026-12-25 | Not built                              |
-| Rider withdrawals            | 2026-12-25 | Not built: the next payments phase     |
-| Driver payout approval       | 2026-12-25 | Half built: requests can't be paid yet |
+| Feature                      | Parked on  | State               |
+| ---------------------------- | ---------- | ------------------- |
+| Waiting charges              | 2026-12-25 | Built, switched off |
+| Mobile money prompt on phone | 2026-12-25 | Not built           |
 
 ## Waiting charges
 
@@ -24,14 +22,3 @@ Charging the rider's mobile money number directly, so they only approve a prompt
 - **Now:** paying by mobile money opens Paystack's page (`POST /trip-payments` returns its address).
 - **Needs:** Paystack's Charge API enabled and tested for each network (MTN, Telecel, AirtelTigo), including any that text the rider a code. It fits in as another method on `PaymentProvider`; settling and confirming stay the same.
 - **Careful:** a prompt whose start timed out may still reach the phone, so its payment must stay `pending`, never `failed`.
-
-## Rider withdrawals
-
-Letting riders move wallet money, refunds included, to their mobile money or bank account.
-
-- **Now:** refunds land in the wallet and can be spent on trips. Only drivers can request a payout.
-
-## Driver payout approval
-
-- **Now:** a payout request takes the money out of the driver's balance and waits as `pending`. Staff can see the queue but not approve, reject or mark a payout as paid, and nothing is sent through Paystack. The driver can cancel.
-- **Needs:** the admin actions, then sending approved payouts through Paystack transfers.

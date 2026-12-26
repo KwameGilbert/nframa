@@ -4,6 +4,7 @@ import { logActivity } from "../services/activityLog.service.js";
 import { sendPaymentMethodReviewEmail } from "../services/email.service.js";
 import { notifyPaymentMethod } from "../services/notificationEvents.service.js";
 import { AppError } from "../utils/AppError.js";
+import { mask, maskedDetails } from "../utils/paymentDetails.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
 import type {
   AdminListPaymentMethodsQuery,
@@ -16,8 +17,6 @@ import type {
 const PAYMENT_ACTIVITY = { module: "users", targetType: "paymentMethod" } as const;
 // The request body carries the full number: it never reaches the audit trail.
 const NUMBER_FIELDS = ["phoneNumber", "accountNumber"];
-
-const mask = (value: unknown) => `****${String(value).slice(-4)}`;
 
 function callerId(req: Request) {
   if (!req.auth) {
@@ -56,27 +55,6 @@ function summarize({ type, displayName, ...details }: CreatePaymentMethodInput) 
   }
 }
 
-function detailsOf({ type, metadata: m }: PaymentMethod) {
-  switch (type) {
-    case "card":
-      return {
-        brand: m.brand,
-        lastFourDigits: m.lastFourDigits,
-        expiryMonth: m.expiryMonth,
-        expiryYear: m.expiryYear,
-      };
-    case "mobile_money":
-      return { network: m.network, phoneNumber: mask(m.phoneNumber) };
-    case "bank_account":
-      return {
-        bankCode: m.bankCode,
-        bankName: m.bankName,
-        accountName: m.accountName,
-        accountNumber: mask(m.accountNumber),
-      };
-  }
-}
-
 // Full phone and account numbers stay in the database: every response and audit entry gets this view.
 export function paymentMethodView(method: PaymentMethod) {
   return {
@@ -85,7 +63,7 @@ export function paymentMethodView(method: PaymentMethod) {
     userRole: method.userRole,
     type: method.type,
     displayName: method.displayName,
-    details: detailsOf(method),
+    details: maskedDetails(method.type, method.metadata),
     verificationStatus: method.verificationStatus,
     verifiedAt: method.verificationCompletedAt,
     isPrimary: method.isPrimary,

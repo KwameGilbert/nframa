@@ -1,11 +1,17 @@
-import { randomBytes } from "node:crypto";
 import type { Request, Response } from "express";
 import { tripModel } from "../models/trip.model.js";
 import { paidTripIds, transactionModel, type Transaction } from "../models/transaction.model.js";
 import { walletModel } from "../models/wallet.model.js";
 import { settingModel } from "../models/setting.model.js";
+import { payoutModel, type Payout } from "../models/payout.model.js";
 import { userModel } from "../models/user.model.js";
 import { activePaymentProvider, findPaymentProvider } from "../services/payment.service.js";
+import {
+  checkPayout,
+  getWithdrawalTerms,
+  staffPayoutView,
+  type PayoutOutcome,
+} from "../services/payout.service.js";
 import { settlePayment, type PaymentOutcome } from "../services/tripPayment.service.js";
 import type { TopUpOutcome } from "../services/wallet.service.js";
 import { sendTopUpEmail } from "../services/email.service.js";
@@ -13,6 +19,7 @@ import { announcePaidTrips } from "./trip.controller.js";
 import { logActivity } from "../services/activityLog.service.js";
 import { notifyWallet } from "../services/notificationEvents.service.js";
 import { AppError } from "../utils/AppError.js";
+import { newReference } from "../utils/code.js";
 import { CURRENCY, toPesewas } from "../utils/money.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
 import type { ListTransactionsQuery, TopUpInput } from "../schemas/wallet.schema.js";
@@ -70,6 +77,22 @@ function logOutcome(req: Request, before: Transaction, outcome: TopUpOutcome) {
   }
 }
 
+// Records what a gateway's word on a payout changed, if anything, against its owner.
+function logPayoutOutcome(req: Request, before: Payout, { payout, changed }: PayoutOutcome) {
+  if (!changed) return;
+  logActivity(req, {
+    module: "payouts",
+    targetType: "payout",
+    action: `payout.${payout.status}`,
+    description: `A payout of ${CURRENCY} ${payout.amount.toFixed(2)} ${payout.status === "paid" ? "was sent" : "failed"}`,
+    targetId: payout.id,
+    actorId: payout.userId,
+    before: staffPayoutView(before),
+    after: staffPayoutView(payout),
+    redact: ["data", "Data"],
+  });
+}
+
 // Settles a payment, answers with respond, then tells and records what came of it: the top-up, or the trips it paid for.
 export async function settleAndAnnounce(
   req: Request,
@@ -94,8 +117,17 @@ export async function settleAndAnnounce(
 export async function getWallet(req: Request, res: Response) {
   // An unanswered paid request gives its money back once it expires: do that before showing the balance.
   await tripModel.expireStale({ riderUserId: callerId(req) });
-  const wallet = await walletModel.getWallet(callerId(req));
-  sendSuccess(res, "Wallet retrieved successfully", { ...wallet, currency: CURRENCY });
+  const [wallet, topUp, withdrawal] = await Promise.all([
+    walletModel.getWallet(callerId(req)),
+    settingModel.getValues(["wallet.minTopUp", "wallet.maxTopUp"]),
+    getWithdrawalTerms(),
+  ]);
+  sendSuccess(res, "Wallet retrieved successfully", {
+    ...wallet,
+    currency: CURRENCY,
+    topUp: { minimumAmount: topUp["wallet.minTopUp"], maximumAmount: topUp["wallet.maxTopUp"] },
+    withdrawal,
+  });
 }
 
 export async function listTransactions(req: Request, res: Response) {
@@ -129,7 +161,7 @@ export async function startTopUp(req: Request, res: Response) {
     throw AppError.badRequest(`Amount must be at most ${CURRENCY} ${limits["wallet.maxTopUp"]}`);
   }
 
-  const reference = `NF-${randomBytes(12).toString("hex")}`;
+  const reference = newReference("nf");
   const topUp = await transactionModel.createPendingTopUp({
     userId,
     amount,
@@ -196,10 +228,22 @@ export async function handlePaymentWebhook(req: Request, res: Response) {
     throw AppError.notFound(`Payment provider not found: ${providerName}`);
   }
 
+  // Ours tells what it's for: money coming in or a payout. One gateway can't settle another's.
   const reference = provider.readWebhook(req);
-  const topUp = reference ? await transactionModel.findByReference(reference) : undefined;
+  const [topUp, payout] = reference
+    ? await Promise.all([
+        transactionModel.findByReference(reference),
+        payoutModel.findByReference(reference),
+      ])
+    : [];
 
-  // One gateway can't settle another's payment.
+  if (payout?.provider === providerName) {
+    const outcome = await checkPayout(payout);
+    sendSuccess(res, "Webhook handled");
+    logPayoutOutcome(req, payout, outcome);
+    return;
+  }
+
   if (topUp?.type === "topup" && topUp.provider === providerName) {
     await settleAndAnnounce(req, topUp, () => {
       sendSuccess(res, "Webhook handled");

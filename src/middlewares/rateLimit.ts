@@ -87,8 +87,12 @@ export const supportBrowseLimit = limitBy(byUser, 300);
 export const supportTicketLimit = limitBy(byUser, 10);
 // Per account. Chat messages (which can carry files), resolving and rating: well above a busy conversation.
 export const supportMessageLimit = limitBy(byUser, 120);
+// Per IP, checked before the token is. Generous for the same reason as authIpLimit: many users can share one IP.
+export const payoutIpLimit = limitBy(byIp, 1000);
 // Per account. Requesting or cancelling a payout touches the wallet/ledger: a tight guard above realistic use.
 export const payoutLimit = limitBy(byUser, 20);
+// Per account. Reading withdrawals (the app refreshes them while one is being sent) and staff deciding on payouts.
+export const payoutBrowseLimit = limitBy(byUser, 200);
 // Per account. The admin overview only reads the database: a flood guard for a page that runs several queries.
 export const overviewLimit = limitBy(byUser, 120);
 // Per account. Listing document types (the driver app reads it on every upload screen) and the admin edits to

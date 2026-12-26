@@ -68,7 +68,7 @@ export type Outcome<T> =
 export const LINKS = {
   tripId: { table: "trips", owner: ["riderUserId", "driverUserId"], label: "Trip" },
   transactionId: { table: "transactions", owner: ["userId"], label: "Transaction" },
-  payoutId: { table: "payouts", owner: ["driverUserId"], label: "Payout" },
+  payoutId: { table: "payouts", owner: ["userId"], label: "Payout" },
   relatedTicketId: { table: "supportTickets", owner: ["userId"], label: "Support ticket" },
 } as const;
 

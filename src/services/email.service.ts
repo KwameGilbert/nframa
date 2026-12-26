@@ -225,6 +225,38 @@ export function sendPaymentMethodReviewEmail(
   );
 }
 
+// How a withdrawal ended. The person's own number is shown only as the label they gave it.
+export function sendPayoutEmail(
+  userId: string,
+  payout: {
+    status: string;
+    amount: number;
+    fee: number;
+    note: string | null;
+    destination: { displayName: string } | null;
+  },
+) {
+  const amount = money(payout.amount, "GHS");
+  return notifyUser(userId, (name) => {
+    if (payout.status === "paid") {
+      const to = escapeHtml(payout.destination?.displayName ?? "your account");
+      const fee = payout.fee > 0 ? ` The transfer fee was ${money(payout.fee, "GHS")}.` : "";
+      return {
+        subject: "Your Nframa withdrawal was sent",
+        heading: "Withdrawal sent",
+        body: `<p>Hi ${name}, we sent ${money(payout.amount - payout.fee, "GHS")} to <strong>${to}</strong>.${fee}</p>${NOT_YOU}`,
+      };
+    }
+    const why =
+      payout.status === "rejected" && payout.note ? `<p>${escapeHtml(payout.note)}</p>` : "";
+    return {
+      subject: "Your Nframa withdrawal didn't go through",
+      heading: "Withdrawal not sent",
+      body: `<p>Hi ${name}, your withdrawal of ${amount} didn't go through. The money is back in your wallet.</p>${why}`,
+    };
+  });
+}
+
 // Where a driver's earnings go is the thing an account thief changes first.
 export function sendPayoutMethodEmail(userId: string, label: string, action: "added" | "removed") {
   return notifyUser(userId, (name) => ({

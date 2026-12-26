@@ -11,7 +11,7 @@ const unauthorized = errorResponse("Missing or invalid access token");
 const ridersOnly = errorResponse("The caller isn't a rider", "Only riders can pay for trips");
 const paymentNotFound = errorResponse(
   "No trip payment of yours has this reference",
-  "Trip payment not found: NF-9f3a1c5e7b2d4a6810c3e5f7",
+  "Trip payment not found: nf9f3a1c5e7b2d4a6810c3e5f7",
 );
 const notConfigured = errorResponse("Payments are not configured", "Payments are not configured");
 

@@ -2,15 +2,24 @@ import type { Request, Response } from "express";
 import { paymentMethodModel } from "../models/paymentMethod.model.js";
 import { payoutModel, type Payout } from "../models/payout.model.js";
 import { payoutMethodModel, type PayoutMethodWithPayment } from "../models/payoutMethod.model.js";
+import { userModel } from "../models/user.model.js";
 import { logActivity } from "../services/activityLog.service.js";
 import { sendPayoutMethodEmail } from "../services/email.service.js";
 import { notifyPayout } from "../services/notificationEvents.service.js";
+import {
+  approvePayout,
+  payoutView,
+  rejectPayout,
+  requestPayout,
+  staffPayoutView,
+} from "../services/payout.service.js";
 import { AppError } from "../utils/AppError.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
 import type {
   AdminListPayoutMethodsQuery,
   CreatePayoutMethodInput,
   ListPayoutsQuery,
+  RejectPayoutInput,
   RequestPayoutInput,
   UpdatePayoutMethodInput,
 } from "../schemas/payout.schema.js";
@@ -194,23 +203,16 @@ export async function adminUpdatePayoutMethod(req: Request, res: Response) {
   });
 }
 
-// decidedBy (which admin) stays internal.
-function payoutView(payout: Payout) {
+// userId again, under the name the driver app reads.
+function driverPayoutView(payout: Payout) {
   return {
-    id: payout.id,
-    driverUserId: payout.driverUserId,
+    ...payoutView(payout),
+    driverUserId: payout.userId,
     payoutMethodId: payout.payoutMethodId,
-    amount: payout.amount,
-    status: payout.status,
-    transactionId: payout.transactionId,
-    decidedAt: payout.decidedAt,
-    note: payout.note,
-    createdAt: payout.createdAt,
-    updatedAt: payout.updatedAt,
   };
 }
 
-export async function requestPayout(req: Request, res: Response) {
+export async function requestDriverPayout(req: Request, res: Response) {
   const driverUserId = callerId(req);
   if (req.auth?.role !== "driver") {
     throw AppError.forbidden("Only drivers can request payouts");
@@ -231,9 +233,22 @@ export async function requestPayout(req: Request, res: Response) {
     throw AppError.conflict(`The minimum payout to this method is GHS ${method.minimumThreshold}`);
   }
 
-  const payout = await payoutModel.request(driverUserId, payoutMethodId, amount);
+  const [user, paymentMethod] = await Promise.all([
+    userModel.findById(driverUserId),
+    paymentMethodModel.findOwned(method.paymentMethodId, driverUserId),
+  ]);
+  if (!user || !paymentMethod) {
+    throw notFound(payoutMethodId);
+  }
 
-  sendCreated(res, "Payout requested successfully", payoutView(payout));
+  const payout = await requestPayout({
+    user,
+    method: paymentMethod,
+    payoutMethodId,
+    amount,
+  });
+
+  sendCreated(res, "Payout requested successfully", driverPayoutView(payout));
 
   logActivity(req, {
     module: "payouts",
@@ -241,16 +256,16 @@ export async function requestPayout(req: Request, res: Response) {
     action: "payout.request",
     description: `Requested a payout of GHS ${payout.amount}`,
     targetId: payout.id,
-    after: payoutView(payout),
+    after: driverPayoutView(payout),
   });
 }
 
 export async function listPayouts(req: Request, res: Response) {
   const query = req.validated.query as ListPayoutsQuery;
-  const { totalItems, items } = await payoutModel.listByDriver(callerId(req), query);
+  const { totalItems, items } = await payoutModel.listByUser(callerId(req), query);
 
   sendSuccess(res, "Payouts retrieved successfully", {
-    items: items.map(payoutView),
+    items: items.map(driverPayoutView),
     pagination: {
       page: query.page,
       limit: query.limit,
@@ -268,7 +283,7 @@ export async function cancelPayout(req: Request, res: Response) {
     throw AppError.notFound(`Payout not found: ${id}`);
   }
 
-  sendSuccess(res, "Payout cancelled successfully", payoutView(payout));
+  sendSuccess(res, "Payout cancelled successfully", driverPayoutView(payout));
 
   logActivity(req, {
     module: "payouts",
@@ -278,5 +293,43 @@ export async function cancelPayout(req: Request, res: Response) {
     targetId: payout.id,
     before: { status: "pending" },
     after: { status: payout.status },
+  });
+}
+
+// Staff deciding on a rider's or driver's waiting payout.
+export async function adminApprovePayout(req: Request, res: Response) {
+  const { id } = req.validated.params as { id: string };
+
+  const payout = await approvePayout(id, callerId(req));
+  if (!payout) {
+    throw AppError.notFound(`Payout not found: ${id}`);
+  }
+
+  sendSuccess(res, "Payout approved successfully", staffPayoutView(payout));
+  logDecision(req, payout, "approve");
+}
+
+export async function adminRejectPayout(req: Request, res: Response) {
+  const { id } = req.validated.params as { id: string };
+  const { note } = req.validated.body as RejectPayoutInput;
+
+  const payout = await rejectPayout(id, callerId(req), note);
+  if (!payout) {
+    throw AppError.notFound(`Payout not found: ${id}`);
+  }
+
+  sendSuccess(res, "Payout rejected successfully", staffPayoutView(payout));
+  logDecision(req, payout, "reject");
+}
+
+function logDecision(req: Request, payout: Payout, decision: "approve" | "reject") {
+  logActivity(req, {
+    module: "payouts",
+    targetType: "payout",
+    action: `payout.${decision}`,
+    description: `${decision === "approve" ? "Approved" : "Rejected"} a payout of GHS ${payout.amount.toFixed(2)}`,
+    targetId: payout.id,
+    before: { status: "pending" },
+    after: staffPayoutView(payout),
   });
 }

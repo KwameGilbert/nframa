@@ -51,7 +51,10 @@ export const createTicketSchema = z.object({
     .uuid()
     .optional()
     .meta({ description: "A wallet transaction of yours this is about" }),
-  payoutId: z.uuid().optional().meta({ description: "A payout of yours (drivers) this is about" }),
+  payoutId: z
+    .uuid()
+    .optional()
+    .meta({ description: "A payout or withdrawal of yours this is about" }),
   relatedTicketId: z
     .uuid()
     .optional()
