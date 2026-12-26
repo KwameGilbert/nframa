@@ -1,10 +1,11 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import db from "../src/database/knex.js";
+import { checkSentPayouts } from "../src/controllers/wallet.controller.js";
 import { payoutModel } from "../src/models/payout.model.js";
 import { settingModel } from "../src/models/setting.model.js";
 import { walletModel } from "../src/models/wallet.model.js";
 import { flushActivityLogs } from "../src/services/activityLog.service.js";
-import { checkPayout, recheckPayouts } from "../src/services/payout.service.js";
+import { checkPayout } from "../src/services/payout.service.js";
 import {
   createSignedInAdmin,
   fullPhone,
@@ -318,7 +319,7 @@ describe("how a transfer ends", () => {
     await db("payouts")
       .where({ id: payout.id })
       .update({ decidedAt: new Date(Date.now() - 6 * MINUTE) });
-    await recheckPayouts();
+    await checkSentPayouts("checkSentWithdrawals", rider);
     expect(await statusOf(payout.id)).toBe("paid");
     expect(await balanceOf(rider)).toBe(30);
     expect(paystackTransfer(payout.providerReference!)!.calls).toBe(1);

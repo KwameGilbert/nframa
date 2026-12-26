@@ -39,7 +39,7 @@ Postgres must be reachable at the host/port/credentials in `.env.development` fo
 
 ## Architecture
 
-Module notes (trips and fares, trip reports, wallet and payments, payment methods and payouts, email, real-time, file storage, settings, tests, push notifications, support tickets and chat, broadcasts) live in `.claude/rules/` and load only when you work on matching files. When you change one of those areas, update its rules file the same way you would this one.
+Module notes (background jobs, trips and fares, trip reports, wallet and payments, payment methods and payouts, email, real-time, file storage, settings, tests, push notifications, support tickets and chat, broadcasts) live in `.claude/rules/` and load only when you work on matching files. When you change one of those areas, update its rules file the same way you would this one.
 
 Express 5 + TypeScript (strict, ESM/`NodeNext`) + Knex/Postgres + Zod, with `"type": "module"` — all relative imports need explicit `.js` extensions even though source files are `.ts`.
 
@@ -65,7 +65,7 @@ A fixed value (a limit, an interval, a provider's address, a list or group of st
 
 ### Errors and logging
 
-- **`src/config/logger.ts`** exports one root Pino `logger` plus `createLogger(type)`, a child-logger factory (`"http" | "error" | "socket" | "process" | "app"`). Everything funnels through this one instance — don't instantiate pino elsewhere.
+- **`src/config/logger.ts`** exports one root Pino `logger` plus `createLogger(type)`, a child-logger factory (`"http" | "error" | "socket" | "process" | "app" | "cron"`). Everything funnels through this one instance — don't instantiate pino elsewhere.
 - Console output is intentionally minimal: just `METHOD URL STATUS` per request (via `pino-http`'s `customSuccessMessage`/`customErrorMessage`) plus full error lines. Full detail (headers, timing, request/response bodies) goes only to files under `logs/app/` (everything) and `logs/error/` (errors only), rotated daily via `pino-roll` and capped at 10MB/day. `src/middlewares/httpLogger.ts`'s `captureResponseBody` middleware is what makes response bodies loggable — it patches `res.json` to stash the payload before sending; a route using `res.send`/`res.end` directly won't have its response body captured. Logged bodies are trimmed: `/webhooks/*` request bodies to the event name, the `/trips/board` request's `code`, and a response's `data.boardingCode`.
 - `errorHandler` (`src/middlewares/errorHandler.ts`) is the single place a failed request gets logged at `error` level — don't add additional error-logging elsewhere in the request path, or errors get logged twice.
 

@@ -10,7 +10,7 @@ import { userModel } from "../models/user.model.js";
 import { walletModel } from "../models/wallet.model.js";
 import { assertPermission } from "../middlewares/authorize.js";
 import { findCommuteFor } from "./driverCommute.controller.js";
-import { logActivity } from "../services/activityLog.service.js";
+import { logActivity, type ActivitySource } from "../services/activityLog.service.js";
 import { getFareSettings } from "../services/fare.service.js";
 import { haversineMeters, type Point } from "../services/geo.js";
 import { commuteRoute } from "../services/maps.service.js";
@@ -490,11 +490,11 @@ function announceRequest(detail: TripDetail) {
   void sendTripEmail(detail.trip.driverUserId, "requested", detail.trip);
 }
 
-// Called once a direct payment is settled, by the rider's app checking it or by the gateway's webhook (no signed-in
+// Called once a direct payment is settled, by the rider's app checking it, the gateway's webhook or a background job (no signed-in
 // user, but it's the rider's money); and when unpaid trips are cancelled under a rider. The driver first hears of a
 // trip here, and never of a cancelled one.
 export async function announcePaidTrips(
-  req: Request,
+  source: ActivitySource,
   { confirmed, cancelled }: { confirmed: Trip[]; cancelled: Trip[] },
 ) {
   for (const { id } of [...confirmed, ...cancelled]) {
@@ -514,9 +514,9 @@ export async function announcePaidTrips(
       void notifyTrip(trip.riderUserId, "cancelled", trip);
       void sendTripEmail(trip.riderUserId, "cancelled", trip, "system");
     }
-    logActivity(req, {
+    logActivity(source, {
       ...TRIP_ACTIVITY,
-      actorId: req.auth?.id ?? trip.riderUserId,
+      actorId: ("auth" in source && source.auth?.id) || trip.riderUserId,
       action: wentAhead ? "trip.paid" : "trip.cancel",
       description: wentAhead
         ? "Paid for a trip"

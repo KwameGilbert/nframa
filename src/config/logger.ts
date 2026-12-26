@@ -58,7 +58,7 @@ export const logger = pino(
   pino.transport({ targets }),
 );
 
-export type LogType = "http" | "error" | "socket" | "process" | "app";
+export type LogType = "http" | "error" | "socket" | "process" | "app" | "cron";
 
 export function createLogger(type: LogType) {
   return logger.child({ type });

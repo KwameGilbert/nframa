@@ -47,7 +47,7 @@ Selling a rider's seat again after they get off before the driver's last stop.
 Letting a driver pick which of Google's roads they take when they create a commute.
 
 - **Now:** the commute follows Google's first choice. Riders on another road the driver really uses aren't matched.
-- **Needs:** asking Directions for alternatives and saving the chosen line. The hourly refresh (`refreshCommuteRoutes`) must then keep the driver's choice.
+- **Needs:** asking Directions for alternatives and saving the chosen line. The background refresh (`refreshCommuteRoutes`) must then keep the driver's choice.
 
 ## Leaving the planned road
 

@@ -84,6 +84,9 @@ const CHECK_STATUSES: Record<string, PaymentCheck["status"]> = {
   success: "success",
   reversed: "reversed",
   failed: "declined",
+  abandoned: "abandoned",
+  // Waiting for the payer to do something, such as enter a code.
+  ongoing: "abandoned",
 };
 
 async function checkPayment(reference: string): Promise<PaymentCheck> {
