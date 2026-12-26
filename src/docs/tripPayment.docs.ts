@@ -21,7 +21,7 @@ registry.registerPath({
   tags: TAGS,
   summary: "Pay for trips directly, through the payment gateway (riders)",
   description: [
-    "One payment for one or more of the caller's awaiting_payment trips (created by POST /trips with paymentMethod mobile_money). method picks one of the ways GET /payment-options lists. Open authorizationUrl for the rider, then call POST /trip-payments/{reference}/verify when they come back. If an attempt fails, start another; each one gives the trips trips.paymentExpiryMinutes more, never past their pickup.",
+    "One payment for one or more of the caller's awaiting_payment trips (created by POST /trips with paymentMethod mobile_money). method picks one of the ways GET /payment-options lists. Open authorizationUrl for the rider (null for prompt: they approve a request on the phone given as paymentMethodId), then call POST /trip-payments/{reference}/verify when they come back. If an attempt fails, start another; each one gives the trips trips.paymentExpiryMinutes more, never past their pickup.",
     "",
     "Once paid, each trip's total is held in the rider's wallet and the driver gets the request; the rider gets a trip:paid socket event. If a trip can't go ahead (paid too late, the driver went offline, the seats filled up, or two attempts both went through), or is later declined, expired or cancelled, its money stays in the wallet.",
   ].join("\n"),
@@ -29,11 +29,15 @@ registry.registerPath({
   request: { body: { content: { "application/json": { schema: startTripPaymentSchema } } } },
   responses: {
     201: successResponse("Payment started successfully", startedTripPaymentSchema),
-    400: errorResponse("Invalid body"),
+    400: errorResponse("Invalid body, or a prompt without paymentMethodId"),
     401: unauthorized,
     403: ridersOnly,
+    404: errorResponse(
+      "For prompt: not one of your payment methods",
+      "Payment method not found: 5f0c9c1e-8d3a-4b7e-9a52-6a1f0f3b2c11",
+    ),
     409: errorResponse(
-      "A trip isn't yours, or is already paid, cancelled or expired; or the gateway in use doesn't offer this method",
+      "A trip isn't yours, or is already paid, cancelled or expired; or the gateway in use doesn't offer this method, or the request can't go to this number",
       "Some of these trips are no longer waiting for payment",
     ),
     423: errorResponse("The wallet is frozen", "This wallet is frozen"),

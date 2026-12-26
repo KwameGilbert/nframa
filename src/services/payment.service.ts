@@ -1,7 +1,11 @@
 import type { IncomingHttpHeaders } from "node:http";
 import { BANKS, findBank, type Bank } from "../config/banks.js";
-import type { PaymentWay } from "../schemas/payment.schema.js";
+import type { PaymentWay, PayingInput } from "../schemas/payment.schema.js";
+import { paymentMethodModel } from "../models/paymentMethod.model.js";
+import type { User } from "../models/user.model.js";
 import { AppError } from "../utils/AppError.js";
+import { isGhanaNumber, isOwnNumber } from "../utils/paymentDetails.js";
+import { hubtelProvider } from "./hubtel.service.js";
 import { paystackProvider } from "./paystack.service.js";
 
 export interface StartPaymentInput {
@@ -12,6 +16,14 @@ export interface StartPaymentInput {
   metadata?: Record<string, unknown>;
   // One of the gateway's own options.
   method: PaymentWay;
+  // Where a prompt goes (phoneToPrompt).
+  phone?: PayerPhone;
+}
+
+export interface PayerPhone {
+  // International, with the plus.
+  number: string;
+  network: string;
 }
 
 // A way to pay that a gateway offers, as apps show it.
@@ -55,8 +67,9 @@ export interface StartTransferInput {
 
 export interface TransferCheck {
   // success and failed are final, except that a success can turn into failed when the bank sends the money back.
-  // notFound: the gateway has no such transfer (yet).
-  status: "success" | "failed" | "pending" | "notFound";
+  // pending: the gateway has it and is working on it. notFound: it has no such transfer (yet), so one still not found
+  // a day later was never sent. unknown: it can't tell us anything, not even that.
+  status: "success" | "failed" | "pending" | "notFound" | "unknown";
   // Why it failed, in the gateway's words.
   reason?: string;
 }
@@ -76,6 +89,7 @@ export interface PaymentProvider {
   options: PaymentOption[];
   // Throws 503 when its keys are missing, so callers can refuse before recording anything.
   assertConfigured(): void;
+  // Throws only when it can't be paid any more. One that may have reached the payer counts as started.
   startPayment(input: StartPaymentInput): Promise<StartedPayment>;
   // Asks the gateway itself: the only thing that ever credits a wallet.
   checkPayment(reference: string): Promise<PaymentCheck>;
@@ -88,7 +102,10 @@ export interface PaymentProvider {
 }
 
 // A Map, not an object: names also come from the webhook URL, where "constructor" must not match anything.
-const providers = new Map<string, PaymentProvider>([["paystack", paystackProvider]]);
+const providers = new Map<string, PaymentProvider>([
+  ["paystack", paystackProvider],
+  ["hubtel", hubtelProvider],
+]);
 
 export function findPaymentProvider(name: string | null): PaymentProvider | undefined {
   return name === null ? undefined : providers.get(name);
@@ -120,6 +137,29 @@ export function providerForPaying(method: PaymentWay) {
     throw AppError.conflict("This way of paying isn't available right now");
   }
   return active;
+}
+
+// The phone a prompt goes to; undefined for a way to pay that needs none. Only ever the payer's own: the number they
+// sign in with, or a saved one staff verified, so nobody can send payment requests to strangers.
+export async function phoneToPrompt(
+  user: User,
+  { method, paymentMethodId }: PayingInput,
+): Promise<PayerPhone | undefined> {
+  if (method !== "prompt") return undefined;
+  if (!paymentMethodId) {
+    throw AppError.badRequest("paymentMethodId: Choose the mobile money number to pay with");
+  }
+  const saved = await paymentMethodModel.findOwned(paymentMethodId, user.id);
+  if (!saved) throw AppError.notFound(`Payment method not found: ${paymentMethodId}`);
+  if (saved.type !== "mobile_money" || !isGhanaNumber(saved.metadata.phoneNumber)) {
+    throw AppError.conflict("Only a Ghana mobile money number can be asked to pay");
+  }
+  const mayUse =
+    saved.isVerified || (saved.verificationStatus !== "failed" && isOwnNumber(saved, user));
+  if (!mayUse) {
+    throw AppError.conflict("Our team has to verify this number before you can pay with it");
+  }
+  return { number: String(saved.metadata.phoneNumber), network: String(saved.metadata.network) };
 }
 
 // The ways to pay right now: none while no gateway is set up.

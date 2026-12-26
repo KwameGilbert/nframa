@@ -4,11 +4,11 @@ import { settingModel } from "../models/setting.model.js";
 import { paidTripIds, transactionModel, type Transaction } from "../models/transaction.model.js";
 import { tripModel, type Trip } from "../models/trip.model.js";
 import { userModel } from "../models/user.model.js";
-import type { PaymentWay } from "../schemas/payment.schema.js";
+import type { PayingInput } from "../schemas/payment.schema.js";
 import { AppError } from "../utils/AppError.js";
 import { newReference } from "../utils/code.js";
 import { roundMoney, toPesewas } from "../utils/money.js";
-import { providerForPaying, type StartedPayment } from "./payment.service.js";
+import { phoneToPrompt, providerForPaying, type StartedPayment } from "./payment.service.js";
 import { confirmTopUp, type TopUpOutcome } from "./wallet.service.js";
 
 // Paying for trips directly, without topping up first. The payment is a top-up tied to its trips: once the gateway
@@ -20,13 +20,16 @@ import { confirmTopUp, type TopUpOutcome } from "./wallet.service.js";
 export async function startTripPayment(
   riderUserId: string,
   tripIds: string[],
-  method: PaymentWay,
+  paying: PayingInput,
 ): Promise<{ transaction: Transaction; checkout: StartedPayment }> {
+  const { method } = paying;
   const { name, provider } = providerForPaying(method);
   const [expiryMinutes, user] = await Promise.all([
     settingModel.getValue("trips.paymentExpiryMinutes"),
     userModel.findById(riderUserId),
   ]);
+  if (!user) throw AppError.unauthorized();
+  const phone = await phoneToPrompt(user, paying);
 
   const trips = await tripModel.startPaying(
     riderUserId,
@@ -48,13 +51,14 @@ export async function startTripPayment(
     const checkout = await provider.startPayment({
       reference,
       amountPesewas,
-      payer: { userId: riderUserId, email: user?.email ?? null },
+      payer: { userId: riderUserId, email: user.email },
       metadata: { userId: riderUserId, transactionId: transaction.id },
       method,
+      phone,
     });
     return { transaction, checkout };
   } catch (err) {
-    // Nobody has the page's address, so it can't be paid.
+    // startPayment throws only when it can't be paid any more.
     await transactionModel.markFailed(
       transaction.id,
       `${provider.label} couldn't start the payment`,

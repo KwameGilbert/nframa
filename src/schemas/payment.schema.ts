@@ -11,6 +11,21 @@ export const paymentWaySchema = z.enum(PAYMENT_WAYS).default("page").meta({
   example: "page",
 });
 
+// What POST /wallet/topup and POST /trip-payments take about how it's paid. Which of them a method needs is in its
+// fields (GET /payment-options), and checked by phoneToPrompt.
+export const payingFields = {
+  method: paymentWaySchema,
+  paymentMethodId: z.uuid().optional().meta({
+    description:
+      "For prompt: your saved mobile money number to send the request to. It must be the number you sign in with, or one staff verified",
+  }),
+};
+
+export interface PayingInput {
+  method: PaymentWay;
+  paymentMethodId?: string;
+}
+
 // Responses (docs only).
 
 export const paymentOptionsResponseSchema = z.object({
@@ -26,7 +41,7 @@ export const paymentOptionsResponseSchema = z.object({
         description: z.string().meta({ example: "Pay on Paystack's secure page" }),
         fields: z.array(z.string()).meta({
           description: "What else to send with method; empty when nothing",
-          example: [],
+          example: ["paymentMethodId"],
         }),
       }),
     )
