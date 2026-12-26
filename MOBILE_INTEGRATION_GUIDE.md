@@ -1865,6 +1865,7 @@ All limits are **per 15-minute window** and apply in addition to a generous per-
 | `GET /trips`, `GET /trips/available`                | 300 per account                                                          | Every request        |
 | `POST /trip-payments`                               | 30 per account                                                           | Every request        |
 | `POST /trip-payments/{reference}/verify`            | 200 per account                                                          | Every request        |
+| `GET /payment-options`, `GET /banks`                | 1000 per IP                                                              | Every request        |
 | `POST /trips/{id}/accept`                           | 120 per account                                                          | Every request        |
 | `POST /trips/{id}/decline`                          | 120 per account                                                          | Every request        |
 | `GET /commutes/{id}/trips`                          | 120 per account                                                          | Every request        |

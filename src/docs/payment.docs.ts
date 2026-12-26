@@ -1,4 +1,4 @@
-import { errorResponse, registry, successResponse } from "./registry.js";
+import { errorResponse, rateLimitedResponse, registry, successResponse } from "./registry.js";
 import { bankListResponseSchema, paymentOptionsResponseSchema } from "../schemas/payment.schema.js";
 
 const TAGS = ["Driver - Payment Methods", "Rider - Payment Methods"];
@@ -15,6 +15,7 @@ registry.registerPath({
   responses: {
     200: successResponse("Payment options retrieved successfully", paymentOptionsResponseSchema),
     401: unauthorized,
+    429: rateLimitedResponse,
   },
 });
 
@@ -29,6 +30,7 @@ registry.registerPath({
   responses: {
     200: successResponse("Banks retrieved successfully", bankListResponseSchema),
     401: unauthorized,
+    429: rateLimitedResponse,
   },
 });
 
