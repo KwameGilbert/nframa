@@ -22,7 +22,7 @@ RUN npm install --global pnpm@11
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 
-# One-off migrations, never on boot (the app doesn't migrate itself):
+# Migrations and seeds on their own, for running them by hand (the server image migrates by itself when it starts):
 #   docker build --target migrate -t nframa-api-migrate .
 #   docker run --rm --env-file .env nframa-api-migrate
 FROM deps AS migrate
@@ -51,6 +51,8 @@ ARG GIT_SHA=dev
 ENV GIT_SHA=$GIT_SHA
 USER node
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD wget -qO- "http://127.0.0.1:${PORT}/health" > /dev/null || exit 1
-CMD ["node", "--import", "./dist/instrument.js", "dist/index.js"]
+# Pending migrations first: if one fails, the server doesn't start. exec hands the process over to the server, so it gets
+# the container's stop signal.
+CMD ["sh", "-c", "node dist/database/migrate.js && exec node --import ./dist/instrument.js dist/index.js"]

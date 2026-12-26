@@ -2,27 +2,37 @@ import { Router } from "express";
 import { validate } from "../middlewares/validate.js";
 import { authenticate } from "../middlewares/authenticate.js";
 import { requirePermission } from "../middlewares/authorize.js";
-import { payoutLimit } from "../middlewares/rateLimit.js";
+import { payoutBrowseLimit, payoutIpLimit, payoutLimit } from "../middlewares/rateLimit.js";
 import {
   adminListPayoutMethodsQuerySchema,
   createPayoutMethodSchema,
   listPayoutsQuerySchema,
   payoutMethodParamsSchema,
   payoutParamsSchema,
+  rejectPayoutSchema,
   requestPayoutSchema,
+  requestWithdrawalSchema,
   updatePayoutMethodSchema,
 } from "../schemas/payout.schema.js";
 import {
+  adminApprovePayout,
   adminListPayoutMethods,
+  adminRejectPayout,
   adminUpdatePayoutMethod,
   cancelPayout,
   createPayoutMethod,
   deletePayoutMethod,
   listPayoutMethods,
   listPayouts,
-  requestPayout,
+  requestDriverPayout,
   updatePayoutMethod,
 } from "../controllers/payout.controller.js";
+import {
+  cancelWithdrawal,
+  getWithdrawalOptions,
+  listWithdrawals,
+  requestWithdrawal,
+} from "../controllers/withdrawal.controller.js";
 
 export const payoutRouter = Router();
 
@@ -53,14 +63,16 @@ payoutRouter.delete(
 // A driver's own payouts.
 payoutRouter.post(
   "/drivers/me/payouts",
+  payoutIpLimit,
   authenticate,
   payoutLimit,
   validate({ body: requestPayoutSchema }),
-  requestPayout,
+  requestDriverPayout,
 );
 
 payoutRouter.get(
   "/drivers/me/payouts",
+  payoutIpLimit,
   authenticate,
   payoutLimit,
   validate({ query: listPayoutsQuerySchema }),
@@ -69,13 +81,70 @@ payoutRouter.get(
 
 payoutRouter.post(
   "/drivers/me/payouts/:id/cancel",
+  payoutIpLimit,
   authenticate,
   payoutLimit,
   validate({ params: payoutParamsSchema }),
   cancelPayout,
 );
 
+// A rider's own withdrawals.
+payoutRouter.get(
+  "/riders/me/withdrawals/options",
+  payoutIpLimit,
+  authenticate,
+  payoutBrowseLimit,
+  getWithdrawalOptions,
+);
+
+payoutRouter.post(
+  "/riders/me/withdrawals",
+  payoutIpLimit,
+  authenticate,
+  payoutLimit,
+  validate({ body: requestWithdrawalSchema }),
+  requestWithdrawal,
+);
+
+payoutRouter.get(
+  "/riders/me/withdrawals",
+  payoutIpLimit,
+  authenticate,
+  payoutBrowseLimit,
+  validate({ query: listPayoutsQuerySchema }),
+  listWithdrawals,
+);
+
+payoutRouter.post(
+  "/riders/me/withdrawals/:id/cancel",
+  payoutIpLimit,
+  authenticate,
+  payoutLimit,
+  validate({ params: payoutParamsSchema }),
+  cancelWithdrawal,
+);
+
 // Staff.
+payoutRouter.post(
+  "/admin/payouts/:id/approve",
+  payoutIpLimit,
+  authenticate,
+  payoutBrowseLimit,
+  requirePermission("payouts", "update"),
+  validate({ params: payoutParamsSchema }),
+  adminApprovePayout,
+);
+
+payoutRouter.post(
+  "/admin/payouts/:id/reject",
+  payoutIpLimit,
+  authenticate,
+  payoutBrowseLimit,
+  requirePermission("payouts", "update"),
+  validate({ params: payoutParamsSchema, body: rejectPayoutSchema }),
+  adminRejectPayout,
+);
+
 payoutRouter.get(
   "/admin/payout-methods",
   authenticate,

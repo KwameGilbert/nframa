@@ -53,7 +53,7 @@ The notification inbox is user-owned, kept for **90 days** (setting `notificatio
 - **Inbox:** true = stored in `notifications` table, false = push-only (the moment is the message).
 - **Lock-screen visibility:** "full" = title and body shown on lock screen, "private" = generic text (`PRIVATE_PUSH`: "You have a new update. Open the app to view it."), so sensitive details don't leak.
 
-Common types: `trip.{requested,accepted,declined,cancelled,driverArrived,completed,noShow}`, `sos.{statusChanged,deskAlert}`, `report.{created,statusChanged,deskUrgent}`, `account.{suspended,reactivated,passwordChanged,contactChanged,adminAccess}`, `driver.verification`, `wallet.{topUp,topUpFailed}`, `review.received`, `payout.methodChanged`, `paymentMethod.reviewed`.
+Common types: `trip.{requested,accepted,declined,cancelled,driverArrived,completed,noShow}`, `sos.{statusChanged,deskAlert}`, `report.{created,statusChanged,deskUrgent}`, `account.{suspended,reactivated,passwordChanged,contactChanged,adminAccess}`, `driver.verification`, `wallet.{topUp,topUpFailed}`, `review.received`, `payout.{paid,failed,methodChanged}`, `paymentMethod.reviewed`.
 
 ## Dispatcher (notification.service.ts)
 

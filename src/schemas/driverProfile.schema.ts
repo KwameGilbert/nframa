@@ -31,7 +31,7 @@ export const updateDriverProfileSchema = z
     address: addressSchema,
     isOnline: z.boolean().meta({
       description:
-        "Whether the driver has switched themselves online in the driver app. Stored and shown to staff; it doesn't currently hide the driver's commutes from riders",
+        "Whether the driver is taking bookings (the online switch in the driver app). Offline: none of their commutes appear in GET /trips/available for any date, new requests to them are refused (409), and switching from online to offline declines their pending requests, telling each rider. Accepted trips stay booked and still have to be done (or cancelled one by one).",
     }),
     autoAcceptBookings: z.boolean().meta({
       description:
@@ -77,7 +77,10 @@ export const driverProfileResponseSchema = z.object({
   }),
   ghanaCardNumber: z.string().nullable().meta({ example: "GHA-123456789-0" }),
   address: z.string().nullable().meta({ example: "12 Oxford St, Osu, Accra" }),
-  isOnline: z.boolean(),
+  isOnline: z.boolean().meta({
+    description:
+      "Whether the driver is taking bookings; offline drivers' commutes are hidden from riders",
+  }),
   autoAcceptBookings: z.boolean(),
   termsAcceptedAt: z.iso.datetime().nullable(),
 });

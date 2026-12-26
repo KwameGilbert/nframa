@@ -13,3 +13,6 @@ client_secret_418949022972-8q8af8pr8atfeovd5fk625v6lqf8gf24.apps.googleuserconte
 
 # Test coverage (pnpm test --coverage)
 coverage/
+
+# Screenshots from testing, kept on this computer only (see screenshots/README.md)
+screenshots/

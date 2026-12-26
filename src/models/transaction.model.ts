@@ -31,6 +31,16 @@ export interface Transaction {
   updatedAt: Date;
 }
 
+// A top-up that pays for trips: the money lands in the wallet and is held for these trips straight away.
+export interface TripPaymentMetadata {
+  tripIds: string[];
+}
+
+// The trips a transaction pays for; empty for an ordinary top-up.
+export function paidTripIds(transaction: Transaction): string[] {
+  return (transaction.metadata as Partial<TripPaymentMetadata> | null)?.tripIds ?? [];
+}
+
 // pg returns numeric columns as strings; clients get numbers.
 export function toTransaction(row: Transaction): Transaction {
   return {
@@ -53,8 +63,16 @@ class TransactionModel extends BaseModel<Transaction> {
     amount: number;
     provider: string;
     providerReference: string;
+    // Set when it pays for trips directly (see tripPayment.service).
+    metadata?: TripPaymentMetadata;
   }) {
-    return this.insert({ ...input, type: "topup", direction: "credit", status: "pending" });
+    return this.insert({
+      ...input,
+      metadata: input.metadata ? { ...input.metadata } : null,
+      type: "topup",
+      direction: "credit",
+      status: "pending",
+    });
   }
 
   findByReference(providerReference: string) {

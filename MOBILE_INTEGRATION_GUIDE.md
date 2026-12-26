@@ -496,6 +496,8 @@ Content-Type: application/json
 
 Any signed-in user can list this — it's reference data for building the upload UI.
 
+Admins add, edit and remove document types from the console, so always build the upload screen from this list: never hardcode ids, names or how many there are. Mark a type as required from `isRequired`, and refetch the list when the screen opens. A removed type disappears from the list and uploading it returns 400; a document the driver already uploaded under it still shows in `GET /driver/verification`.
+
 ```http
 GET /document-types
 Authorization: Bearer <accessToken>
@@ -515,6 +517,7 @@ Authorization: Bearer <accessToken>
       "description": "Valid government-issued ID",
       "hasExpiry": false,
       "isRequired": true,
+      "deletedAt": null,
       "createdAt": "2026-01-01T00:00:00Z",
       "updatedAt": "2026-01-01T00:00:00Z"
     }
@@ -733,18 +736,19 @@ A trip is one rider's seat on one date's run of a driver's commute. Riders find 
 
 ### Trip Statuses
 
-| Status      | Meaning                                                                                              |
-| ----------- | ---------------------------------------------------------------------------------------------------- |
-| `pending`   | Requested, waiting for the driver. Takes no seat and holds no money. Expires at `expiresAt`.         |
-| `accepted`  | Seat confirmed. The trip's `totalAmount` is **held** in the rider's wallet (not charged yet).        |
-| `boarded`   | The driver scanned the rider on board; the hold became the charge (plus any wait charge).            |
-| `completed` | Trip finished; the driver has been paid.                                                             |
-| `declined`  | The driver said no. Nothing was held.                                                                |
-| `cancelled` | Cancelled by the rider or driver (`cancelledBy`). Any hold is released; nobody is charged.           |
-| `no_show`   | The rider was never boarded (`cancelledBy` `driver` or `system`). The hold is released.              |
-| `expired`   | The driver didn't answer a pending request in time (`trips.requestExpiryMinutes`, or by the pickup). |
+| Status             | Meaning                                                                                              |
+| ------------------ | ---------------------------------------------------------------------------------------------------- |
+| `awaiting_payment` | Booked with mobile money and not paid yet. The driver can't see it. Expires at `expiresAt`.          |
+| `pending`          | Requested, waiting for the driver. Takes no seat and holds no money. Expires at `expiresAt`.         |
+| `accepted`         | Seat confirmed. The trip's `totalAmount` is **held** in the rider's wallet (not charged yet).        |
+| `boarded`          | The driver scanned the rider on board; the hold became the charge.                                   |
+| `completed`        | Trip finished; the driver has been paid.                                                             |
+| `declined`         | The driver said no. Nothing was held.                                                                |
+| `cancelled`        | Cancelled by the rider or driver (`cancelledBy`). Any hold is released; nobody is charged.           |
+| `no_show`          | The rider was never boarded (`cancelledBy` `driver`: charged, no refund; `system`: refunded).        |
+| `expired`          | The driver didn't answer a pending request in time (`trips.requestExpiryMinutes`, or by the pickup). |
 
-**Holds:** while a trip is `accepted`, its total is reserved: `GET /wallet` shows it in `heldAmount`, and `availableBalance` (`balance - heldAmount`) is what the rider can still spend. The `balance` itself only drops when the rider boards. A request needs `availableBalance` at least the trip's total. A wait charge at boarding is capped at what the rider can still spend, so the balance never goes below zero.
+**Holds:** while a trip is `accepted`, its total is reserved: `GET /wallet` shows it in `heldAmount`, and `availableBalance` (`balance - heldAmount`) is what the rider can still spend. The `balance` itself only drops when the rider boards. A request needs `availableBalance` at least the trip's total.
 
 ### 1. Find Commutes
 
@@ -802,36 +806,70 @@ Content-Type: application/json
   "commuteId": "3f2b8c1e-6d4a-4e9b-9a57-1c0d8e2f7b34",
   "tripDate": "2026-10-01",
   "pickup": { "address": "Airport Junction, Accra", "lat": 5.6051, "lng": -0.1757 },
-  "dropoff": { "address": "Danquah Circle, Osu, Accra", "lat": 5.5635, "lng": -0.1806 }
+  "dropoff": { "address": "Danquah Circle, Osu, Accra", "lat": 5.5635, "lng": -0.1806 },
+  "paymentMethod": "wallet"
 }
 ```
+
+`paymentMethod` is how the rider pays: `wallet` (the default) or `mobile_money`, which is paid when booking: see "Pay for a Trip by Mobile Money" below.
 
 The pickup and drop-off must each be within `trips.routeToleranceKm` (default 1 km) of the line from the commute's start to its end, with the pickup first in the direction of travel. The pickup time is worked out from the commute's departure (`scheduledPickupAt`); it must still be ahead. The price comes from the driving route between pickup and drop-off: `fare` (what the driver earns) plus `platformFee` and `bookingFee` makes `totalAmount`.
 
 - If the driver accepts bookings automatically, the trip comes back `accepted` ("Trip booked successfully"): the seat is taken and `totalAmount` is held.
 - Otherwise it comes back `pending` ("Trip requested successfully") until the driver answers, or it expires at `expiresAt`.
+- With `mobile_money` it comes back `awaiting_payment` ("Trip created, waiting for payment"), whatever the driver's setting. The driver sees nothing until it's paid, and it expires at `expiresAt` (15 minutes by default) if it isn't.
 
 **Response (201):** the trip, in the same shape as `GET /trips/{id}` below.
 
 **Errors:**
 
-| Status | `error`                                                                      |
-| ------ | ---------------------------------------------------------------------------- |
-| 400    | `Create your rider profile before requesting trips`                          |
-| 400    | `You can't book your own commute`                                            |
-| 400    | `This commute doesn't run on 2026-10-01`                                     |
-| 400    | `The date can't be in the past` / `Trips can be booked at most 7 days ahead` |
-| 400    | `Pickup is more than 1 km from the commute's route` (or `Drop-off is ...`)   |
-| 400    | `Drop-off must come after pickup in the commute's direction of travel`       |
-| 400    | `This trip's pickup time has already passed`                                 |
-| 403    | `Only riders can request trips`                                              |
-| 404    | `Commute not found: <id>`                                                    |
-| 409    | `This commute is not taking bookings` (paused, or the driver isn't approved) |
-| 409    | `Insufficient wallet balance` — top up first                                 |
-| 409    | `You already have a trip at that time` (another commute overlapping in time) |
-| 409    | `You already have a trip on this commute for that date`                      |
-| 409    | `This commute is full` (no seat left on that date)                           |
-| 503    | `Fares are not configured`                                                   |
+| Status | `error`                                                                       |
+| ------ | ----------------------------------------------------------------------------- |
+| 400    | `Create your rider profile before requesting trips`                           |
+| 400    | `You can't book your own commute`                                             |
+| 400    | `This commute doesn't run on 2026-10-01`                                      |
+| 400    | `The date can't be in the past` / `Trips can be booked at most 7 days ahead`  |
+| 400    | `Pickup is more than 1 km from the commute's route` (or `Drop-off is ...`)    |
+| 400    | `Drop-off must come after pickup in the commute's direction of travel`        |
+| 400    | `This trip's pickup time has already passed`                                  |
+| 403    | `Only riders can request trips`                                               |
+| 404    | `Commute not found: <id>`                                                     |
+| 409    | `This commute is not taking bookings` (paused, or the driver isn't approved)  |
+| 409    | `Insufficient wallet balance` (`wallet` only): top up, or pay by mobile money |
+| 409    | `You already have a trip at that time` (another commute overlapping in time)  |
+| 409    | `You already have a trip on this commute for that date`                       |
+| 409    | `This commute is full` (no seat left on that date)                            |
+| 503    | `Fares are not configured`                                                    |
+
+#### Pay for a Trip by Mobile Money
+
+Riders can pay without topping up first. Book with `"paymentMethod": "mobile_money"`, then start one payment for the trip, or for several at once (book each date of a recurring ride first, then send all their ids):
+
+```http
+POST /trip-payments
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+
+{ "tripIds": ["<tripId>"] }
+```
+
+**Response (201):** `reference`, `authorizationUrl`, `accessCode`, `amount`, `currency`, `tripIds`. Open `authorizationUrl` (Paystack's page) for the rider. When they come back:
+
+```http
+POST /trip-payments/{reference}/verify
+Authorization: Bearer <accessToken>
+```
+
+Returns `status` and `trips` (`id` and current `status` of each):
+
+- `pending`: not paid yet, check again. If the app closes, the server still finishes the payment on its own.
+- `declined`: the last attempt was refused. The trip is still `awaiting_payment`: offer to pay again with a new `POST /trip-payments`.
+- `success`: paid. Each trip is now `pending` (the driver has it) or `accepted`. The rider also gets a `trip:paid` socket event.
+- `failed`: this payment can't go through any more; start a new one.
+
+**Refunds go to the wallet.** If the driver declines, never answers or cancels, or the rider cancels, the money is in `availableBalance`. The same happens when a trip can't go ahead by the time it's paid (its status is then `cancelled` or `expired`). A rider who doesn't show up gets no refund.
+
+Errors: `403` `Only riders can pay for trips`, `409` `Some of these trips are no longer waiting for payment`, `423` (frozen wallet), `502` (Paystack couldn't start the payment).
 
 ### 3. List My Trips
 
@@ -973,7 +1011,7 @@ Content-Type: application/json
 { "reason": "Plans changed" }
 ```
 
-`reason` is optional (the body can be empty). The rider can cancel a `pending` or `accepted` trip; the driver can cancel an `accepted` one. Cancelling an accepted trip frees the seat and releases the hold: nothing is charged. Returns the updated trip (`200`). Other statuses answer `409` (`Can't cancel a trip that is boarded`, `... that is cancelled`, ...); anyone else gets `403` (`Only the trip's rider or driver can cancel it`).
+`reason` is optional (the body can be empty). The rider can cancel an `awaiting_payment`, `pending` or `accepted` trip; the driver can cancel an `accepted` one. Cancelling an accepted trip frees the seat. Any held money, including what was paid directly, goes back to the wallet's available balance: nothing is charged. Returns the updated trip (`200`). Other statuses answer `409` (`Can't cancel a trip that is boarded`, `... that is cancelled`, ...); anyone else gets `403` (`Only the trip's rider or driver can cancel it`).
 
 ---
 
@@ -1011,7 +1049,7 @@ Content-Type: application/json
 { "reason": "Car is full of family today" }
 ```
 
-**The trip's driver only**, and only a `pending` request (to drop an `accepted` rider, cancel with `POST /trips/{id}/cancel`). `reason` is optional (the body can be empty) and is shown to the rider as `cancellationReason`. Nothing was held, so no money moves. Returns the trip (`200`, "Trip declined successfully", `status: "declined"`, `cancelledBy: "driver"`). The rider gets `trip:declined`. Errors: `403` `Only the trip's driver can decline it`, `404`, `409` `Can't decline a trip that is accepted` (or any other non-pending status).
+**The trip's driver only**, and only a `pending` request (to drop an `accepted` rider, cancel with `POST /trips/{id}/cancel`). `reason` is optional (the body can be empty) and is shown to the rider as `cancellationReason`. If the rider had paid directly, the money goes back to their wallet; otherwise nothing was held. Returns the trip (`200`, "Trip declined successfully", `status: "declined"`, `cancelledBy: "driver"`). The rider gets `trip:declined`. Errors: `403` `Only the trip's driver can decline it`, `404`, `409` `Can't decline a trip that is accepted` (or any other non-pending status).
 
 ### 3. Manifest: a Commute's Trips on a Date
 
@@ -1093,13 +1131,13 @@ Money moves only at the scan. Around the scheduled pickup:
 
 1. **Rider:** while the trip is `accepted`, the app shares the rider's location every few seconds (`PUT /trips/{id}/location`), and shows the boarding code (`boardingCode` in `GET /trips/{id}`) as a QR code or text.
 2. **Driver:** on reaching the pickup, marks arrival (`POST /trips/{id}/arrived`). Wait time counts from here.
-3. **Driver:** scans the rider's code with their own location (`POST /trips/board`). The hold becomes the charge, plus any wait charge.
+3. **Driver:** scans the rider's code with their own location (`POST /trips/board`). The hold becomes the charge.
 4. **Driver:** at the drop-off, completes the trip (`POST /trips/{id}/complete`). The driver's wallet is credited.
-5. If the rider never comes, the driver reports a no-show once the boarding window has closed (`POST /trips/{id}/no-show`): the hold is released and nobody pays.
+5. If the rider never comes, the driver reports a no-show once the boarding window has closed (`POST /trips/{id}/no-show`): the rider is charged in full and the driver is paid.
 
 **Boarding window:** from `trips.boardingEarlyMinutes` (default 30) before `scheduledPickupAt` to `trips.boardingLateMinutes` (default 60) after it, whatever the date (a pickup may fall after midnight). **Proximity:** the driver must be within `trips.boardingRadiusMeters` (default 100 m) of the trip's pickup point, and the rider's last shared location must be at most `trips.locationMaxAgeSeconds` (default 120 s) old and within the same radius of the driver.
 
-**Wait charge:** if the driver marked arrival, the wait runs from the later of the arrival and `scheduledPickupAt` to the scan, in whole minutes (`waitMinutes`). Minutes beyond `fares.waitGraceMinutes` (default 5) are charged at `fares.waitPerMinuteRate` (default GHS 0.50) as `waitCharge`: no platform or booking fee, all of it to the driver (`driverEarnings` becomes `fare + waitCharge`). The charge is capped at what the rider can still spend at the scan; anything beyond that is waived. No arrival mark, no wait charge.
+**Waiting is free for now.** `waitMinutes` still records the wait (from the later of the arrival and `scheduledPickupAt` to the scan), but `waitCharge` is always 0.
 
 **Unfinished trips:** there is no background job. When a trip is next read (lists, detail, manifest, any action), one still `accepted` `trips.staleAfterHours` (default 12) after its `scheduledDropoffAt` becomes `no_show` with `cancelledBy: "system"` (hold released), and one still `boarded` becomes `completed` (the driver is paid).
 
@@ -1161,7 +1199,7 @@ Content-Type: application/json
 { "code": "TR-7KQ2MX", "lat": 5.6051, "lng": -0.1757 }
 ```
 
-**Drivers.** `code` is the rider's boarding code (any case). Only codes on the caller's own trips are found: any other code, including another driver's, answers the same `404`. In one step: the held total becomes a `tripCharge`, any wait charge is debited as a `waitCharge`, and the trip becomes `boarded` with `boardedAt`, `waitMinutes`, `waitCharge` and the new `driverEarnings`. Scanning twice charges once (the second answers `409`). Returns the trip (`200`, "Rider boarded successfully") as the driver sees it: no boarding code. The rider gets `trip:boarded`. Limit: 60 scans per 15 minutes per driver.
+**Drivers.** `code` is the rider's boarding code (any case). Only codes on the caller's own trips are found: any other code, including another driver's, answers the same `404`. In one step: the held total becomes a `tripCharge`, and the trip becomes `boarded` with `boardedAt`, `waitMinutes`, `waitCharge` and the new `driverEarnings`. Scanning twice charges once (the second answers `409`). Returns the trip (`200`, "Rider boarded successfully") as the driver sees it: no boarding code. The rider gets `trip:boarded`. Limit: 60 scans per 15 minutes per driver.
 
 **Errors** (checked in this order):
 
@@ -1191,7 +1229,7 @@ POST /trips/{id}/no-show
 Authorization: Bearer <accessToken>
 ```
 
-**The trip's driver only**, for an `accepted` trip, once the boarding window has closed (`trips.boardingLateMinutes` after `scheduledPickupAt`). Releases the hold; nobody is charged or paid. Returns the trip (`200`, "No-show reported successfully", `status: "no_show"`, `cancelledBy: "driver"`, `cancellationReason: "Rider did not show up"`). The rider gets `trip:no_show`. Errors: `403` `Only the trip's driver can report a no-show for it`, `404`, `409` `You can report a no-show from 2026-10-01T08:31:00.000Z` (the window is still open), `409` `Can't report a no-show for a trip that is boarded` (or any status but `accepted`).
+**The trip's driver only**, for an `accepted` trip, once the boarding window has closed (`trips.boardingLateMinutes` after `scheduledPickupAt`). The driver must have marked arrival. No refund: the held total is charged, and the driver is paid as for a completed trip. Returns the trip (`200`, "No-show reported successfully", `status: "no_show"`, `cancelledBy: "driver"`, `cancellationReason: "Rider did not show up"`). The rider gets `trip:no_show`. Errors: `403` `Only the trip's driver can report a no-show for it`, `404`, `409` `You can report a no-show from 2026-10-01T08:31:00.000Z` (the window is still open), `409` `You can only report a no-show after marking your arrival`, `409` `Can't report a no-show for a trip that is boarded` (or any status but `accepted`).
 
 ---
 
@@ -1212,13 +1250,20 @@ Authorization: Bearer <accessToken>
   "pendingBalance": 45,
   "status": "active",
   "nextReleaseAt": "2026-10-08T09:30:00.000Z",
-  "currency": "GHS"
+  "currency": "GHS",
+  "topUp": { "minimumAmount": 1, "maximumAmount": 5000 },
+  "withdrawal": {
+    "minimumAmount": 5,
+    "automaticLimit": 200,
+    "fees": { "mobileMoney": 1, "bankAccount": 8 }
+  }
 }
 ```
 
 - `availableBalance` (`balance - heldAmount`) is what can be spent or withdrawn; it never goes below zero.
 - `pendingBalance` is a driver's trip earnings and tips still on hold (24 hours by default, the `finance.earningsHoldHours` setting). Each held credit is a `pending` transaction whose `availableAt` says when it moves into `balance`; `nextReleaseAt` is the earliest one (`null` when nothing is held). Show it as "available on …", not as withdrawable money.
 - `status: "frozen"` means an admin froze the wallet: money still comes in and held credits still release, but anything that takes money out (requesting or paying for a trip, tipping, a payout) answers `423`.
+- `topUp` and `withdrawal` are the limits and fees staff set in the admin app, in GHS. Always show these, never fixed numbers.
 
 ### 1. Request a Payout
 
@@ -1230,24 +1275,35 @@ Content-Type: application/json
 { "payoutMethodId": "<uuid>", "amount": 80 }
 ```
 
-**Drivers only.** `amount` is in GHS, at most 2 decimal places. The amount leaves `balance` at once (a `pending` `payout` transaction), so it can't be spent or requested twice while an admin pays it. Returns the payout (`201`, "Payout requested successfully"):
+**Drivers only.** `amount` is in GHS, at most 2 decimal places. The amount leaves `balance` at once (a `pending` `payout` transaction), so it can't be spent or requested twice. **The driver pays the transfer fee**: it's taken from `amount`, and `netAmount` arrives. Show both before they confirm.
+
+Up to `withdrawal.automaticLimit` in 24 hours the money is sent straight away; more than that waits for staff. Read `status` in the answer (`201`, "Payout requested successfully"): `paid` (sent), `approved` (on its way, read the list again for the result), `failed` (refused, the money is back) or `pending` (waiting for staff).
 
 ```json
 {
   "id": "<uuid>",
+  "userId": "<uuid>",
   "driverUserId": "<uuid>",
   "payoutMethodId": "<uuid>",
+  "paymentMethodId": "<uuid>",
+  "destination": {
+    "type": "mobile_money",
+    "displayName": "MTN ****4567",
+    "details": { "network": "mtn", "phoneNumber": "****4567" }
+  },
   "amount": 80,
-  "status": "pending",
+  "fee": 1,
+  "netAmount": 79,
+  "status": "paid",
   "transactionId": "<uuid>",
-  "decidedAt": null,
+  "decidedAt": "2026-10-07T10:00:00.000Z",
   "note": null,
   "createdAt": "2026-10-07T10:00:00.000Z",
   "updatedAt": "2026-10-07T10:00:00.000Z"
 }
 ```
 
-Errors: `403` `Only drivers can request payouts`; `404` `Payout method not found: <id>` (not the caller's); `409` `Verify this payout method's payment method before requesting a payout`; `409` `The minimum payout to this method is GHS 20` (below the method's `minimumThreshold`); `409` `You already have a payout waiting to be paid` (one `pending` or `approved` payout at a time); `409` `Insufficient wallet balance`; `423` (frozen wallet).
+Errors: `400` `Amount must be at least GHS 5`; `403` `Only drivers can request payouts`; `404` `Payout method not found: <id>` (not the caller's); `409` `Verify this payout method's payment method before requesting a payout`; `409` `The minimum payout to this method is GHS 20` (below the method's `minimumThreshold`); `409` `You already have a payout waiting to be paid` (one `pending` or `approved` payout at a time); `409` `Insufficient wallet balance`; `423` (frozen wallet).
 
 ### 2. List My Payouts
 
@@ -1256,7 +1312,7 @@ GET /drivers/me/payouts?status=pending&page=1&limit=20
 Authorization: Bearer <accessToken>
 ```
 
-Newest first, `{ items, pagination }`. `status` (optional) is one of `pending` (waiting for an admin), `approved` (being paid), `paid`, `rejected`, `failed` (the money is back in the balance for these two; `note` says why) or `cancelled`. `limit` is 1-100 (default 20).
+Newest first, `{ items, pagination }`. `status` (optional) is one of `pending` (waiting for staff), `approved` (being sent), `paid`, `rejected`, `failed` (the money is back in the balance for these two; `note` says why) or `cancelled`. `limit` is 1-100 (default 20).
 
 ### 3. Cancel a Payout
 
@@ -1265,7 +1321,58 @@ POST /drivers/me/payouts/{id}/cancel
 Authorization: Bearer <accessToken>
 ```
 
-Only while it's `pending`: the amount goes back to `balance` and the payout becomes `cancelled` (`200`, "Payout cancelled successfully"). Errors: `404` `Payout not found: <id>` (not the caller's), `409` once an admin has acted on it.
+Only while it's `pending`: the amount goes back to `balance` and the payout becomes `cancelled` (`200`, "Payout cancelled successfully"). Errors: `404` `Payout not found: <id>` (not the caller's), `409` once it was sent or decided on.
+
+---
+
+## Rider Withdrawals
+
+Riders can take wallet money, refunds included, to their mobile money or bank account. It works like a driver's payout: same fee, limits, statuses and errors, with its own routes. **Riders only** (`403` `Only riders can withdraw here`).
+
+### 1. What the Withdraw Screen Needs
+
+```http
+GET /riders/me/withdrawals/options
+Authorization: Bearer <accessToken>
+```
+
+```json
+{
+  "availableBalance": 80,
+  "minimumAmount": 5,
+  "automaticLimit": 200,
+  "currency": "GHS",
+  "destinations": [
+    {
+      "paymentMethodId": "<uuid>",
+      "type": "mobile_money",
+      "displayName": "MTN ****4567",
+      "details": { "network": "mtn", "phoneNumber": "****4567" },
+      "fee": 1,
+      "canWithdraw": true,
+      "reason": null
+    }
+  ]
+}
+```
+
+`destinations` are the rider's saved mobile money and bank accounts (`POST /payment-methods` adds one). The number they sign in with works at once; any other account has `canWithdraw: false` until staff verify it. Show `reason` as it is.
+
+### 2. Withdraw
+
+```http
+POST /riders/me/withdrawals
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+
+{ "paymentMethodId": "<uuid>", "amount": 50 }
+```
+
+`201` "Withdrawal requested successfully" with the withdrawal: the same fields as a payout above, without `driverUserId` and `payoutMethodId`. Errors: `400` below the minimum; `404` not the rider's account; `409` not enough balance, an account that can't be used yet, or one still open (`pending` or `approved`); `423` frozen wallet.
+
+### 3. List and Cancel
+
+`GET /riders/me/withdrawals?status=&page=&limit=` lists them, newest first. `POST /riders/me/withdrawals/{id}/cancel` works only while `pending` and gives the whole amount back.
 
 ---
 
@@ -1427,7 +1534,7 @@ Notifications are categorized by channel (so Android users can mute or customize
 - **Trips:** `trip.requested`, `trip.accepted`, `trip.declined`, `trip.cancelled`, `trip.completed`, `trip.noShow`, `trip.driverArrived` (push-only, not in inbox)
 - **Safety:** `sos.statusChanged`, `report.created`, `report.statusChanged`, `sos.deskAlert` (desk only), `report.deskUrgent` (desk only)
 - **Account:** `account.suspended`, `account.reactivated`, `account.passwordChanged`, `account.contactChanged`, `account.adminAccess`, `driver.verification`, `review.received`
-- **Wallet:** `wallet.topUp`, `wallet.topUpFailed`, `paymentMethod.reviewed`
+- **Wallet:** `wallet.topUp`, `wallet.topUpFailed`, `payout.paid`, `payout.failed`, `paymentMethod.reviewed`
 
 Some pushes show only generic text on the lock screen (sensitive types like `sos.statusChanged`, `report.statusChanged`): the detailed message lives in the inbox.
 
@@ -1706,6 +1813,8 @@ All limits are **per 15-minute window** and apply in addition to a generous per-
 | `POST /auth/refresh`                                | 300 per IP                                                               | Every request        |
 | `POST /trips`                                       | 30 per account                                                           | Every request        |
 | `GET /trips`, `GET /trips/available`                | 300 per account                                                          | Every request        |
+| `POST /trip-payments`                               | 30 per account                                                           | Every request        |
+| `POST /trip-payments/{reference}/verify`            | 200 per account                                                          | Every request        |
 | `POST /trips/{id}/accept`                           | 120 per account                                                          | Every request        |
 | `POST /trips/{id}/decline`                          | 120 per account                                                          | Every request        |
 | `GET /commutes/{id}/trips`                          | 120 per account                                                          | Every request        |

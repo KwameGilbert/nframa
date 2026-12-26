@@ -78,7 +78,7 @@ async function giveRiderACommute(rider: { userId: string; token: string }, start
   trackForCleanup("carOwnerProfiles", { userId: rider.userId });
   await db("carOwnerProfiles")
     .where({ userId: rider.userId })
-    .update({ verificationStatus: "approved" });
+    .update({ verificationStatus: "approved", isOnline: true });
   return addCommute(rider, start ? routeFrom(start) : {});
 }
 

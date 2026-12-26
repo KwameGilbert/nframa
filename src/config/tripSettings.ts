@@ -100,6 +100,12 @@ export const TRIP_SETTINGS = {
     default: 30,
     description: "Minutes a pending trip request waits for the driver before it expires",
   },
+  "trips.paymentExpiryMinutes": {
+    type: "number",
+    min: 1,
+    default: 15,
+    description: "Minutes a rider paying by mobile money has to pay before the unpaid trip expires",
+  },
   "trips.bookingWindowDays": {
     type: "number",
     min: 1,
@@ -177,14 +183,14 @@ export const TRIP_SETTINGS = {
     type: "number",
     min: 0,
     default: 1,
-    description: "Smallest amount, in GHS, a rider can add to their wallet in one top-up",
+    description: "Smallest deposit, in GHS: the least that can be added to a wallet at once",
   },
   "wallet.maxTopUp": {
     type: "number",
     min: 0,
     max: 1_000_000, // far inside numeric(12,2)
     default: 5000,
-    description: "Largest amount, in GHS, a rider can add to their wallet in one top-up",
+    description: "Largest deposit, in GHS: the most that can be added to a wallet at once",
   },
   "finance.earningsHoldHours": {
     type: "number",
@@ -193,6 +199,31 @@ export const TRIP_SETTINGS = {
     default: 24,
     description:
       "Hours a driver's trip earning or tip is held as pending before it can be withdrawn",
+  },
+  "wallet.autoWithdrawalLimit": {
+    type: "number",
+    min: 0,
+    default: 200,
+    description:
+      "Most, in GHS, a rider or driver can withdraw in 24 hours without staff approving it; 0 sends every withdrawal to staff",
+  },
+  "wallet.minWithdrawal": {
+    type: "number",
+    min: 0,
+    default: 5,
+    description: "Smallest amount, in GHS, a rider or driver can withdraw at once",
+  },
+  "wallet.mobileMoneyWithdrawalFee": {
+    type: "number",
+    min: 0,
+    default: 1,
+    description: "Fee, in GHS, taken from a withdrawal to mobile money",
+  },
+  "wallet.bankWithdrawalFee": {
+    type: "number",
+    min: 0,
+    default: 8,
+    description: "Fee, in GHS, taken from a withdrawal to a bank account",
   },
 } as const satisfies Record<string, TripSettingSpec>;
 

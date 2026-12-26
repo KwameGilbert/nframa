@@ -102,7 +102,7 @@ export function notifyTrip(
       case "noShow":
         return {
           title: "Marked as a no-show",
-          body: `Your driver reported that you didn't show up for your trip on ${when(trip)}. You weren't charged.`,
+          body: `Your driver reported that you didn't show up for your trip on ${when(trip)}. A booked seat isn't refunded.`,
           data,
         };
     }
@@ -305,6 +305,25 @@ export function notifyPayout(userId: string, action: "added" | "removed") {
         ? "A payout method was added to your Nframa account. "
         : "A payout method was removed from your Nframa account. ") + NOT_YOU,
   });
+}
+
+// How a withdrawal ended. Never the staff note, or where the money went.
+export function notifyPayoutResult(
+  userId: string,
+  payout: { id: string; status: string; amount: number; fee: number },
+) {
+  const data = { payoutId: payout.id };
+  return payout.status === "paid"
+    ? deliverNotification(userId, "payout.paid", {
+        title: "Withdrawal sent",
+        body: `${money(payout.amount - payout.fee)} was sent to your account.`,
+        data,
+      })
+    : deliverNotification(userId, "payout.failed", {
+        title: "Withdrawal didn't go through",
+        body: `Your withdrawal of ${money(payout.amount)} wasn't sent. The money is back in your wallet.`,
+        data,
+      });
 }
 
 export function notifyPaymentMethod(userId: string, status: "verified" | "failed") {

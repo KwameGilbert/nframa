@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { publicTrip, tripModel, type Trip } from "../models/trip.model.js";
+import { isRequested, publicTrip, tripModel, type Trip } from "../models/trip.model.js";
 import { driverCommuteModel } from "../models/driverCommute.model.js";
 import { driverProfileModel } from "../models/driverProfile.model.js";
 import { riderProfileModel } from "../models/riderProfile.model.js";
@@ -145,6 +145,13 @@ function ownRun(trip: TripDetail["trip"]): RunRider {
   };
 }
 
+// To its driver, a trip that was never paid for doesn't exist.
+function hideUnpaid(req: Request, { trip }: TripDetail) {
+  if (req.auth?.id === trip.driverUserId && !isRequested(trip)) {
+    throw AppError.notFound(`Trip not found: ${trip.id}`);
+  }
+}
+
 // Loads a trip for its rider, its driver, or an admin with trips: read. Stale pending requests expire first, so
 // the status shown is current.
 async function findTripFor(req: Request, id: string): Promise<TripDetail> {
@@ -153,6 +160,7 @@ async function findTripFor(req: Request, id: string): Promise<TripDetail> {
   if (!detail) {
     throw AppError.notFound(`Trip not found: ${id}`);
   }
+  hideUnpaid(req, detail);
   const { riderUserId, driverUserId } = detail.trip;
   if (req.auth?.id !== riderUserId && req.auth?.id !== driverUserId) {
     await assertPermission(req, "trips", "read");
@@ -171,6 +179,7 @@ async function findTripForDriver(req: Request, id: string, action: string): Prom
   if (req.auth?.role !== "driver" || req.auth.id !== detail.trip.driverUserId) {
     throw AppError.forbidden(`Only the trip's driver can ${action} it`);
   }
+  hideUnpaid(req, detail);
   return detail;
 }
 
@@ -256,6 +265,7 @@ export async function listAvailableTrips(req: Request, res: Response) {
 export async function requestTrip(req: Request, res: Response) {
   const riderId = riderOnly(req, "request trips");
   const input = req.validated.body as CreateTripInput;
+  const paysDirectly = input.paymentMethod !== "wallet";
 
   if (!(await riderProfileModel.findById(riderId))) {
     throw AppError.badRequest("Create your rider profile before requesting trips");
@@ -269,8 +279,10 @@ export async function requestTrip(req: Request, res: Response) {
     driverProfileModel.findById(commute.userId),
     userModel.findById(commute.userId),
   ]);
+  // An offline driver isn't taking bookings: their commutes are hidden from search, and refused here too.
   const driverCanDrive =
     driverProfile?.verificationStatus === "approved" &&
+    driverProfile.isOnline &&
     driver?.status === "active" &&
     !driver.deletedAt;
   if (!commute.isActive || !driverProfile || !driverCanDrive) {
@@ -284,6 +296,7 @@ export async function requestTrip(req: Request, res: Response) {
     "trips.bookingWindowDays",
     "trips.routeToleranceKm",
     "trips.requestExpiryMinutes",
+    "trips.paymentExpiryMinutes",
   ]);
   if (!commute.recurrenceDays.includes(isoWeekday(input.tripDate))) {
     throw AppError.badRequest(`This commute doesn't run on ${input.tripDate}`);
@@ -338,7 +351,11 @@ export async function requestTrip(req: Request, res: Response) {
 
   // Settled first: a stale trip's hold, once released, counts toward the balance.
   await tripModel.settleStale({ riderUserId: riderId });
-  if ((await walletModel.getAvailableBalance(riderId)) < fareBreakdown.total) {
+  const wallet = await walletModel.getWallet(riderId);
+  if (paysDirectly) {
+    // Paying for it would only strand the money: a frozen wallet can't hold a trip's total.
+    if (wallet.status === "frozen") throw AppError.locked("This wallet is frozen");
+  } else if (wallet.availableBalance < fareBreakdown.total) {
     throw AppError.conflict("Insufficient wallet balance");
   }
   const overlapping = await tripModel.hasOverlappingTrip(riderId, {
@@ -356,11 +373,11 @@ export async function requestTrip(req: Request, res: Response) {
     throw AppError.conflict("This commute is full");
   }
 
+  // Until it's paid the clock is the rider's; the driver's starts once the payment comes in (confirmPaid).
+  const minutes =
+    settings[paysDirectly ? "trips.paymentExpiryMinutes" : "trips.requestExpiryMinutes"];
   const expiresAt = new Date(
-    Math.min(
-      now.getTime() + settings["trips.requestExpiryMinutes"] * 60_000,
-      scheduledPickupAt.getTime(),
-    ),
+    Math.min(now.getTime() + minutes * 60_000, scheduledPickupAt.getTime()),
   );
   const created = await tripModel.createTrip(
     {
@@ -387,6 +404,7 @@ export async function requestTrip(req: Request, res: Response) {
       totalAmount: fareBreakdown.total,
       driverEarnings: fareBreakdown.driverEarnings,
       fareBreakdown,
+      paymentMethod: input.paymentMethod,
     },
     { autoAccept: driverProfile.autoAcceptBookings },
   );
@@ -395,19 +413,70 @@ export async function requestTrip(req: Request, res: Response) {
 
   sendCreated(
     res,
-    accepted ? "Trip booked successfully" : "Trip requested successfully",
+    paysDirectly
+      ? "Trip created, waiting for payment"
+      : accepted
+        ? "Trip booked successfully"
+        : "Trip requested successfully",
     tripView(detail, riderId),
   );
 
-  emitToUser(commute.userId, "trip:requested", tripEvent(detail));
-  void sendTripEmail(commute.userId, "requested", detail.trip);
+  if (!paysDirectly) announceRequest(detail);
   logActivity(req, {
     ...TRIP_ACTIVITY,
     action: "trip.request",
-    description: accepted ? "Booked a trip (accepted automatically)" : "Requested a trip",
+    description: paysDirectly
+      ? "Created a trip to pay for"
+      : accepted
+        ? "Booked a trip (accepted automatically)"
+        : "Requested a trip",
     targetId: created.id,
     after: tripView(detail, null),
   });
+}
+
+// Tells the driver about a new request (or booking, when they auto-accept).
+function announceRequest(detail: TripDetail) {
+  emitToUser(detail.trip.driverUserId, "trip:requested", tripEvent(detail));
+  void sendTripEmail(detail.trip.driverUserId, "requested", detail.trip);
+}
+
+// Called once a direct payment is settled, by the rider's app checking it or by the gateway's webhook (no signed-in
+// user, but it's the rider's money); and when unpaid trips are cancelled under a rider. The driver first hears of a
+// trip here, and never of a cancelled one.
+export async function announcePaidTrips(
+  req: Request,
+  { confirmed, cancelled }: { confirmed: Trip[]; cancelled: Trip[] },
+) {
+  for (const { id } of [...confirmed, ...cancelled]) {
+    const detail = await tripModel.findDetail(id);
+    if (!detail) continue;
+    const { trip } = detail;
+    const wentAhead = confirmed.some((paid) => paid.id === id);
+    if (wentAhead) {
+      emitToUser(trip.riderUserId, "trip:paid", tripEvent(detail));
+      announceRequest(detail);
+    } else {
+      emitToUser(trip.riderUserId, "trip:cancelled", {
+        ...tripEvent(detail),
+        cancelledBy: "system",
+        reason: trip.cancellationReason,
+      });
+      void notifyTrip(trip.riderUserId, "cancelled", trip);
+      void sendTripEmail(trip.riderUserId, "cancelled", trip, "system");
+    }
+    logActivity(req, {
+      ...TRIP_ACTIVITY,
+      actorId: req.auth?.id ?? trip.riderUserId,
+      action: wentAhead ? "trip.paid" : "trip.cancel",
+      description: wentAhead
+        ? "Paid for a trip"
+        : "Cancelled a trip that could no longer go ahead (as the system)",
+      targetId: id,
+      redact: ["data", "Data"],
+      after: tripView(detail, null),
+    });
+  }
 }
 
 export async function listTrips(req: Request, res: Response) {
@@ -449,19 +518,24 @@ export async function cancelTrip(req: Request, res: Response) {
   if (!by) {
     throw AppError.forbidden("Only the trip's rider or driver can cancel it");
   }
+  hideUnpaid(req, before);
 
   await tripModel.cancelTrip(id, { by, reason });
   const after = (await tripModel.findDetail(id)) as TripDetail;
 
   sendSuccess(res, "Trip cancelled successfully", tripView(after, callerId ?? null));
 
-  void notifyTrip(by === "rider" ? driverUserId : riderUserId, "cancelled", after.trip, by);
-  emitToUser(by === "rider" ? driverUserId : riderUserId, "trip:cancelled", {
-    ...tripEvent(after),
-    cancelledBy: by,
-    reason: after.trip.cancellationReason,
-  });
-  void sendTripEmail(by === "rider" ? driverUserId : riderUserId, "cancelled", after.trip, by);
+  // The driver never heard of an unpaid trip, so there's nothing to tell them.
+  if (isRequested(after.trip)) {
+    const other = by === "rider" ? driverUserId : riderUserId;
+    void notifyTrip(other, "cancelled", after.trip, by);
+    emitToUser(other, "trip:cancelled", {
+      ...tripEvent(after),
+      cancelledBy: by,
+      reason: after.trip.cancellationReason,
+    });
+    void sendTripEmail(other, "cancelled", after.trip, by);
+  }
   logActivity(req, {
     ...TRIP_ACTIVITY,
     action: "trip.cancel",
@@ -503,6 +577,11 @@ export async function declineTrip(req: Request, res: Response) {
 
   sendSuccess(res, "Trip declined successfully", tripView(after, before.trip.driverUserId));
 
+  announceDecline(req, before, after, "Declined a trip request");
+}
+
+// Tells the rider (socket event, plus the in-app notice and email) and records the decline.
+function announceDecline(req: Request, before: TripDetail, after: TripDetail, description: string) {
   emitToUser(after.trip.riderUserId, "trip:declined", {
     ...tripEvent(after),
     reason: after.trip.cancellationReason,
@@ -511,11 +590,36 @@ export async function declineTrip(req: Request, res: Response) {
   logActivity(req, {
     ...TRIP_ACTIVITY,
     action: "trip.decline",
-    description: "Declined a trip request",
-    targetId: id,
+    description,
+    targetId: after.trip.id,
     before: tripView(before, null),
     after: tripView(after, null),
   });
+}
+
+export const DRIVER_OFFLINE_REASON = "The driver isn't taking bookings right now";
+
+// Called when a driver goes offline: their pending requests are declined, so riders aren't left waiting on
+// someone who won't answer. Accepted trips stay booked: the driver still has to do them (or cancel them one
+// by one, which releases the rider's money). A request settled first by someone else is skipped. Best effort,
+// like the overlap check: a request that passed its check just before the switch can still land pending, but
+// it can't be accepted (lockBookableCommute) and expires.
+export async function declinePendingRequests(req: Request, driverUserId: string): Promise<number> {
+  let declined = 0;
+  for (const id of await tripModel.pendingIdsForDriver(driverUserId)) {
+    const before = await tripModel.findDetail(id);
+    if (!before) continue;
+    try {
+      await tripModel.declineTrip(id, DRIVER_OFFLINE_REASON);
+    } catch (err) {
+      if (err instanceof AppError && err.statusCode === 409) continue;
+      throw err;
+    }
+    const after = (await tripModel.findDetail(id)) as TripDetail;
+    announceDecline(req, before, after, "Declined a trip request: the driver went offline");
+    declined++;
+  }
+  return declined;
 }
 
 // The driver's manifest for one date's run: every trip on it, plus the seats and the route sheet of confirmed
@@ -700,7 +804,7 @@ export async function reportNoShow(req: Request, res: Response) {
       throw AppError.conflict(`You can report a no-show from ${opens.toISOString()}`);
     }
   }
-  await tripModel.reportNoShow(id, "driver");
+  await tripModel.reportNoShow(id);
   const after = (await tripModel.findDetail(id)) as TripDetail;
 
   sendSuccess(res, "No-show reported successfully", tripView(after, before.trip.driverUserId));
@@ -829,7 +933,11 @@ function adminTripView(overview: AdminOverview, history: HistoryEntry[]) {
       riderPaid,
       driverReceived,
       heldAmount: trip.heldAmount,
-      platformRetained: trip.status === "completed" ? roundMoney(riderPaid - driverReceived) : null,
+      // A no-show the driver reported is charged and paid out like a completed trip.
+      platformRetained:
+        trip.status === "completed" || (trip.status === "no_show" && riderPaid > 0)
+          ? roundMoney(riderPaid - driverReceived)
+          : null,
       transactions: ledger.map((row) => ({
         id: row.id,
         party: row.userId === trip.riderUserId ? "rider" : "driver",
@@ -892,20 +1000,15 @@ export async function adminCancelTrip(req: Request, res: Response) {
 
     sendSuccess(res, "Trip cancelled successfully", tripView(after, null));
 
-    void notifyTrip(riderUserId, "cancelled", after.trip, "admin");
-    void notifyTrip(driverUserId, "cancelled", after.trip, "admin");
-    emitToUser(riderUserId, "trip:cancelled", {
-      ...tripEvent(after),
-      cancelledBy: "admin",
-      reason: after.trip.cancellationReason,
-    });
-    emitToUser(driverUserId, "trip:cancelled", {
-      ...tripEvent(after),
-      cancelledBy: "admin",
-      reason: after.trip.cancellationReason,
-    });
-    void sendTripEmail(riderUserId, "cancelled", after.trip, "admin");
-    void sendTripEmail(driverUserId, "cancelled", after.trip, "admin");
+    for (const userId of isRequested(after.trip) ? [riderUserId, driverUserId] : [riderUserId]) {
+      void notifyTrip(userId, "cancelled", after.trip, "admin");
+      emitToUser(userId, "trip:cancelled", {
+        ...tripEvent(after),
+        cancelledBy: "admin",
+        reason: after.trip.cancellationReason,
+      });
+      void sendTripEmail(userId, "cancelled", after.trip, "admin");
+    }
 
     logActivity(req, {
       ...TRIP_ACTIVITY,

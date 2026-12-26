@@ -11,7 +11,7 @@ import {
 registry.registerPath({
   method: "get",
   path: "/admin/activity-logs",
-  tags: ["Activity Logs"],
+  tags: ["Admin - Activity Logs"],
   summary: "List activity logs",
   description:
     "The audit trail: every create, update and delete that went through, and every sign-up, sign-in, sign-out, token refresh and password change, by any account (admin, rider or driver). Each entry records who did it, what they did and to which record, from which IP and device, and for changes the record before and after. Requests refused before anything changed (no permission, invalid input) aren't recorded; failed sign-ins and password resets are, as failures, against the account they targeted. Filter by any combination of the query parameters; `targetType` + `targetId` gives one record's full history (e.g. `targetType=setting&targetId=fares.baseFare`, or `targetType=user&targetId=<id>` for an account's sign-ins and changes). Newest first. Entries can't be edited or deleted. Needs activityLogs: read.",
@@ -28,7 +28,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/admin/activity-logs/{id}",
-  tags: ["Activity Logs"],
+  tags: ["Admin - Activity Logs"],
   summary: "Get an activity log entry",
   description: "One audit entry with everything recorded about it. Needs activityLogs: read.",
   security: [{ bearerAuth: [] }],
@@ -48,7 +48,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/activity-logs/user/{userId}",
-  tags: ["Activity Logs"],
+  tags: ["Admin - Activity Logs"],
   summary: "Get one user's activity logs by user ID",
   description:
     "Both directions of the audit trail for this user — entries where the user is the actor (sign-ins, uploads, changes made) and entries where the user is the target (profile changes, suspensions done to them). Needs activityLogs: read.",
