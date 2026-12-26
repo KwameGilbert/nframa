@@ -146,7 +146,11 @@ describe("GET /riders/me/withdrawals/options", () => {
       canWithdraw: false,
       reason: "Our team has to verify this account before you can withdraw to it",
     });
-    expect(byId.get(bank)).toMatchObject({ canWithdraw: false, fee: 8 });
+    expect(byId.get(bank)).toMatchObject({
+      canWithdraw: false,
+      reason: "Our team has to verify this account before you can withdraw to it",
+      fee: 8,
+    });
     expect(JSON.stringify(res.body)).not.toContain(rider.phoneNumber);
   });
 

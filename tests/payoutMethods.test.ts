@@ -26,7 +26,7 @@ const momoBody = () => ({
 
 const bankBody = () => ({
   type: "bank_account",
-  bankCode: "GCB",
+  bankCode: "040100",
   bankName: "GCB Bank",
   accountNumber: digits(13),
   accountName: "Kwame Mensah",

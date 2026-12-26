@@ -35,7 +35,7 @@ const momo = (over: object = {}) => ({
 
 const bank = (over: object = {}) => ({
   type: "bank_account",
-  bankCode: "GCB",
+  bankCode: "040100",
   bankName: "GCB Bank",
   accountNumber: digits(13),
   accountName: "Kwame Mensah",
@@ -127,7 +127,7 @@ describe("POST /payment-methods", () => {
     });
     expect(momoRes.body.data.displayName).toBe(`MTN ****${phoneNumber.slice(-4)}`);
     expect(bankRes.body.data.details).toEqual({
-      bankCode: "GCB",
+      bankCode: "040100",
       bankName: "GCB Bank",
       accountName: "Kwame Mensah",
       accountNumber: `****${accountNumber.slice(-4)}`,

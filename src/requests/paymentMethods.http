@@ -30,7 +30,7 @@ Content-Type: application/json
 
 {
   "type": "bank_account",
-  "bankCode": "GCB",
+  "bankCode": "040100",
   "bankName": "GCB Bank",
   "accountNumber": "1234567890123",
   "accountName": "Kwame Mensah"

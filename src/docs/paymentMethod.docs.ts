@@ -22,7 +22,7 @@ registry.registerPath({
   tags: ["Driver - Payment Methods", "Rider - Payment Methods"],
   summary: "Save a payment method",
   description:
-    "Riders and drivers save a card, a mobile money number or a bank account. Cards are only described (brand, last four digits, expiry) — never send a full card number or CVV, they're refused. It starts as `pending`; staff verify it for now, and the payment provider will once charging is integrated. Full numbers are stored but never returned: responses show them masked to the last four digits. Details can't be edited — remove it and save a new one, which has to be verified again. Saving the same one twice answers `409`.",
+    "Riders and drivers save a card, a mobile money number or a bank account (bankCode from GET /banks; any other answers `400`). Cards are only described (brand, last four digits, expiry) — never send a full card number or CVV, they're refused. It starts as `pending`; staff verify it for now, and the payment provider will once charging is integrated. Full numbers are stored but never returned: responses show them masked to the last four digits. Details can't be edited — remove it and save a new one, which has to be verified again. Saving the same one twice answers `409`.",
   request: { body: { content: { "application/json": { schema: createPaymentMethodSchema } } } },
   responses: {
     201: successResponse("Payment method saved successfully", paymentMethodResponseSchema),

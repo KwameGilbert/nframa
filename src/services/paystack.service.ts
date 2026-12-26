@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { findBank } from "../config/banks.js";
 import { constants } from "../config/constants/index.js";
 import { createLogger } from "../config/logger.js";
 import { paystackEventSchema } from "../schemas/wallet.schema.js";
@@ -109,7 +110,11 @@ function recipientBody({ type, name, details }: StartTransferInput["recipient"])
           account_number: String(details.phoneNumber).replace(/^\+233/, "0"),
           bank_code: constants.providers.PAYSTACK_NETWORK_CODES[String(details.network)],
         }
-      : { type: "ghipss", account_number: details.accountNumber, bank_code: details.bankCode };
+      : {
+          type: "ghipss",
+          account_number: details.accountNumber,
+          bank_code: findBank(details)?.codes.paystack,
+        };
   return { ...account, name, currency: constants.payments.CURRENCY };
 }
 
@@ -139,6 +144,11 @@ async function checkTransfer(reference: string): Promise<TransferCheck> {
 }
 
 async function startTransfer(input: StartTransferInput): Promise<TransferCheck> {
+  const { type, details } = input.recipient;
+  if (type === "bank_account" && !findBank(details)?.codes.paystack) {
+    return { status: "failed", reason: "Paystack can't pay this bank" };
+  }
+
   let recipient: string;
   try {
     const data = await call<{ recipient_code: string }>("/transferrecipient", {
@@ -200,6 +210,14 @@ function readWebhook({ rawBody, headers, body }: PaymentWebhook): string | undef
 
 export const paystackProvider: PaymentProvider = {
   label: "Paystack",
+  options: [
+    {
+      method: "page",
+      title: "Mobile money or card",
+      description: "Pay on Paystack's secure page",
+      fields: [],
+    },
+  ],
   assertConfigured: () => void secretKey(),
   startPayment,
   checkPayment,

@@ -6,7 +6,7 @@ import { walletModel } from "../models/wallet.model.js";
 import { settingModel } from "../models/setting.model.js";
 import { payoutModel, type Payout } from "../models/payout.model.js";
 import { userModel } from "../models/user.model.js";
-import { activePaymentProvider, findPaymentProvider } from "../services/payment.service.js";
+import { findPaymentProvider, providerForPaying } from "../services/payment.service.js";
 import {
   checkPayout,
   getWithdrawalTerms,
@@ -158,9 +158,9 @@ export async function listTransactions(req: Request, res: Response) {
 
 export async function startTopUp(req: Request, res: Response) {
   const userId = callerId(req);
-  const { amount } = req.validated.body as TopUpInput;
+  const { amount, method } = req.validated.body as TopUpInput;
 
-  const { name: providerName, provider } = activePaymentProvider();
+  const { name: providerName, provider } = providerForPaying(method);
   const limits = await settingModel.getValues(["wallet.minTopUp", "wallet.maxTopUp"]);
   if (limits["wallet.minTopUp"] > limits["wallet.maxTopUp"]) {
     throw AppError.serviceUnavailable("Top-up limits are misconfigured");
@@ -192,6 +192,7 @@ export async function startTopUp(req: Request, res: Response) {
       amountPesewas: toPesewas(amount),
       payer: { userId, email: user?.email ?? null },
       metadata: { userId, transactionId: topUp.id },
+      method,
     });
   } catch (err) {
     const reason = `${provider.label} couldn't start the payment`;
@@ -204,6 +205,7 @@ export async function startTopUp(req: Request, res: Response) {
 
   sendCreated(res, "Top-up started successfully", {
     reference,
+    method,
     authorizationUrl: payment.checkoutUrl,
     accessCode: payment.accessCode,
     amount: topUp.amount,

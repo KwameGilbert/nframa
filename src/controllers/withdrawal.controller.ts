@@ -8,9 +8,9 @@ import { logActivity } from "../services/activityLog.service.js";
 import {
   getWithdrawalTerms,
   isOwnNumber,
-  isPayable,
   payoutView,
   requestPayout,
+  whyNotPayable,
   withdrawalFee,
 } from "../services/payout.service.js";
 import { AppError } from "../utils/AppError.js";
@@ -41,7 +41,8 @@ async function loadUser(id: string): Promise<User> {
 function blockedReason(method: PaymentMethod, user: User): string | null {
   if (method.type === "card")
     return "Withdraw to a mobile money number or a bank account, not a card";
-  if (!isPayable(method)) return "Money can only be sent to a Ghana mobile money number";
+  const refusal = whyNotPayable(method);
+  if (refusal) return refusal;
   if (method.isVerified) return null;
   if (method.verificationStatus === "failed") {
     return "We couldn't verify this account. Remove it and save it again with the correct details";

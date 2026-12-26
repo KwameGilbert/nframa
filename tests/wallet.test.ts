@@ -118,6 +118,7 @@ describe("POST /wallet/topup", () => {
     expect(res.body.data).toEqual({
       reference,
       authorizationUrl: `https://checkout.paystack.test/${reference}`,
+      method: "page",
       accessCode: `access-${reference}`,
       amount: 25.5,
       currency: "GHS",

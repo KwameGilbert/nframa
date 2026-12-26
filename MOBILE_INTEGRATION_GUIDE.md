@@ -874,6 +874,19 @@ The pickup and drop-off must each be within `trips.routeToleranceKm` (default 0.
 | 409    | `This commute is full` (no seat left on that date)                                                     |
 | 503    | `Fares are not configured`                                                                             |
 
+#### Ways to Pay and Banks
+
+The payment gateway is the server's choice and can change without an app release, so never hard-code its name, its ways to pay or its bank codes.
+
+```http
+GET /payment-options
+GET /banks
+Authorization: Bearer <accessToken>
+```
+
+- `GET /payment-options` returns `items`, in the order to show them: `method`, `title`, `description` and `fields` (what else to send). Send the chosen `method` to `POST /wallet/topup` or `POST /trip-payments`. Skip a `method` your app doesn't know. An empty list means payments are off for now; paying from the wallet still works. A method that was switched off meanwhile answers `409` `This way of paying isn't available right now`: load the list again.
+- `GET /banks` returns `items` (`code`, `name`), the banks money can be sent to. Send the chosen `code` as `bankCode` to `POST /payment-methods`; any other code answers `400`. `bankName` is no longer needed.
+
 #### Pay for a Trip by Mobile Money
 
 Riders can pay without topping up first. Book with `"paymentMethod": "mobile_money"`, then start one payment for the trip, or for several at once (book each date of a recurring ride first, then send all their ids):
@@ -883,10 +896,12 @@ POST /trip-payments
 Authorization: Bearer <accessToken>
 Content-Type: application/json
 
-{ "tripIds": ["<tripId>"] }
+{ "tripIds": ["<tripId>"], "method": "page" }
 ```
 
-**Response (201):** `reference`, `authorizationUrl`, `accessCode`, `amount`, `currency`, `tripIds`. Open `authorizationUrl` (Paystack's page) for the rider. When they come back:
+`method` is one of the ways [`GET /payment-options`](#ways-to-pay-and-banks) lists; left out, it's `page`.
+
+**Response (201):** `reference`, `method`, `authorizationUrl`, `accessCode`, `amount`, `currency`, `tripIds`. Open `authorizationUrl` (the payment gateway's page) for the rider; it's `null` when they approve the payment on their phone instead. When they come back:
 
 ```http
 POST /trip-payments/{reference}/verify
