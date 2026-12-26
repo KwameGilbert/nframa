@@ -2,7 +2,7 @@ import { Router } from "express";
 import { validate } from "../middlewares/validate.js";
 import { authenticate } from "../middlewares/authenticate.js";
 import { requirePermission } from "../middlewares/authorize.js";
-import { payoutBrowseLimit, payoutLimit } from "../middlewares/rateLimit.js";
+import { payoutBrowseLimit, payoutIpLimit, payoutLimit } from "../middlewares/rateLimit.js";
 import {
   adminListPayoutMethodsQuerySchema,
   createPayoutMethodSchema,
@@ -63,6 +63,7 @@ payoutRouter.delete(
 // A driver's own payouts.
 payoutRouter.post(
   "/drivers/me/payouts",
+  payoutIpLimit,
   authenticate,
   payoutLimit,
   validate({ body: requestPayoutSchema }),
@@ -71,6 +72,7 @@ payoutRouter.post(
 
 payoutRouter.get(
   "/drivers/me/payouts",
+  payoutIpLimit,
   authenticate,
   payoutLimit,
   validate({ query: listPayoutsQuerySchema }),
@@ -79,6 +81,7 @@ payoutRouter.get(
 
 payoutRouter.post(
   "/drivers/me/payouts/:id/cancel",
+  payoutIpLimit,
   authenticate,
   payoutLimit,
   validate({ params: payoutParamsSchema }),
@@ -88,6 +91,7 @@ payoutRouter.post(
 // A rider's own withdrawals.
 payoutRouter.get(
   "/riders/me/withdrawals/options",
+  payoutIpLimit,
   authenticate,
   payoutBrowseLimit,
   getWithdrawalOptions,
@@ -95,6 +99,7 @@ payoutRouter.get(
 
 payoutRouter.post(
   "/riders/me/withdrawals",
+  payoutIpLimit,
   authenticate,
   payoutLimit,
   validate({ body: requestWithdrawalSchema }),
@@ -103,6 +108,7 @@ payoutRouter.post(
 
 payoutRouter.get(
   "/riders/me/withdrawals",
+  payoutIpLimit,
   authenticate,
   payoutBrowseLimit,
   validate({ query: listPayoutsQuerySchema }),
@@ -111,6 +117,7 @@ payoutRouter.get(
 
 payoutRouter.post(
   "/riders/me/withdrawals/:id/cancel",
+  payoutIpLimit,
   authenticate,
   payoutLimit,
   validate({ params: payoutParamsSchema }),
@@ -120,6 +127,7 @@ payoutRouter.post(
 // Staff.
 payoutRouter.post(
   "/admin/payouts/:id/approve",
+  payoutIpLimit,
   authenticate,
   payoutBrowseLimit,
   requirePermission("payouts", "update"),
@@ -129,6 +137,7 @@ payoutRouter.post(
 
 payoutRouter.post(
   "/admin/payouts/:id/reject",
+  payoutIpLimit,
   authenticate,
   payoutBrowseLimit,
   requirePermission("payouts", "update"),
