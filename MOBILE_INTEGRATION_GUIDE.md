@@ -1406,7 +1406,7 @@ Authorization: Bearer <accessToken>
 }
 ```
 
-`destinations` are the rider's saved mobile money and bank accounts (`POST /payment-methods` adds one). The number they sign in with works at once; any other account has `canWithdraw: false` until staff verify it. Show `reason` as it is.
+`destinations` are the rider's saved mobile money and bank accounts (`POST /payment-methods` adds one). The number they sign in with works at once; any other account has `canWithdraw: false` until it is verified. That can be at once, when the account is registered to the name on their profile: read `verificationStatus` in the answer to `POST /payment-methods` (`verified` or `pending`). Otherwise staff verify it. The answer can take up to 10 seconds, so show that it's working. Show `reason` as it is.
 
 ### 2. Withdraw
 
