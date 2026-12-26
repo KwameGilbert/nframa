@@ -10,7 +10,9 @@ import {
   payoutPageResponseSchema,
   payoutParamsSchema,
   payoutResponseSchema,
+  rejectPayoutSchema,
   requestPayoutSchema,
+  staffPayoutResponseSchema,
   updatePayoutMethodSchema,
 } from "../schemas/payout.schema.js";
 
@@ -25,7 +27,7 @@ registry.registerPath({
   tags: ["Driver - Payout Methods"],
   summary: "Choose where my earnings are paid",
   description:
-    "Drivers only. Points at one of the driver's own verified mobile money or bank account payment methods, and says whether payouts are automatic (and from what balance, how often). Only the settings are stored for now — no money moves until payouts are integrated. The first one becomes the primary.",
+    "Drivers only. Points at one of the driver's own verified mobile money or bank account payment methods, and says whether payouts are automatic (and from what balance, how often). Payouts are asked for one by one (POST /drivers/me/payouts); nothing pays out on a schedule yet. The first one becomes the primary.",
   request: { body: { content: { "application/json": { schema: createPayoutMethodSchema } } } },
   responses: {
     201: successResponse("Payout method added successfully", payoutMethodResponseSchema),
@@ -127,10 +129,14 @@ registry.registerPath({
   tags: ["Driver - Payouts"],
   summary: "Ask to be paid out",
   description:
-    "Drivers only. Held earnings and tips that are due are released first, then the amount leaves the wallet balance at once as a pending payout transaction, so it can't be spent or requested twice. An admin then pays it (it becomes paid) or rejects it (the amount comes back). Only one payout can be waiting at a time. The amount must be at least the payout method's minimumThreshold and at most balance minus heldAmount.",
+    "Drivers only. Held earnings and tips that are due are released first, then the amount leaves the wallet balance at once as a pending payout transaction, so it can't be spent or requested twice. Up to the wallet.autoWithdrawalLimit setting in 24 hours it's sent straight away: the answer is paid when it has arrived, approved while it's on its way, or failed when it was refused (the amount comes back). Above that it's pending until staff approve or reject it. The fee (wallet.mobileMoneyWithdrawalFee or wallet.bankWithdrawalFee) is taken from the amount: the driver receives netAmount. Only one payout can be waiting at a time. The amount must be at least the wallet.minWithdrawal setting and the payout method's minimumThreshold, and at most balance minus heldAmount.",
   request: { body: { content: { "application/json": { schema: requestPayoutSchema } } } },
   responses: {
     201: successResponse("Payout requested successfully", payoutResponseSchema),
+    400: errorResponse(
+      "Below the smallest amount, or not more than the fee",
+      "Amount must be at least GHS 5",
+    ),
     403: errorResponse("Not a driver", "Only drivers can request payouts"),
     404: NOT_FOUND,
     409: errorResponse(
@@ -138,6 +144,7 @@ registry.registerPath({
       "Insufficient wallet balance",
     ),
     423: errorResponse("The wallet is frozen", "This wallet is frozen"),
+    503: errorResponse("No payment gateway is set up", "Payments are not configured"),
   },
 });
 
@@ -171,5 +178,48 @@ registry.registerPath({
       "Already approved or settled",
       "Can't change to cancelled: it is no longer pending",
     ),
+  },
+});
+
+const PAYOUT_NOT_FOUND = errorResponse(
+  "No such payout",
+  "Payout not found: 5f0c9c1e-8d3a-4b7e-9a52-6a1f0f3b2c11",
+);
+
+registry.registerPath({
+  method: "post",
+  path: "/admin/payouts/{id}/approve",
+  tags: ["Admin - Payouts"],
+  summary: "Approve a waiting payout and send it",
+  description:
+    "Needs payouts: update. Sends the money through the payment gateway in the same call. Read status in the answer: paid (it arrived), approved (on its way: it settles by itself) or failed (the gateway refused; failureReason says why, and the money is back in the person's wallet). A payout is never sent twice.",
+  request: { params: payoutParamsSchema },
+  responses: {
+    200: successResponse("Payout approved successfully", staffPayoutResponseSchema),
+    404: PAYOUT_NOT_FOUND,
+    409: errorResponse(
+      "No longer waiting, or the account to pay was removed or rejected by staff",
+      "Can't change to approved: it is no longer pending",
+    ),
+    423: errorResponse("The person's wallet is frozen", "This wallet is frozen"),
+    503: errorResponse("No payment gateway is set up", "Payments are not configured"),
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/admin/payouts/{id}/reject",
+  tags: ["Admin - Payouts"],
+  summary: "Reject a waiting payout",
+  description:
+    "Needs payouts: update. The money goes back to the person's wallet, and the note is shown to them.",
+  request: {
+    params: payoutParamsSchema,
+    body: { content: { "application/json": { schema: rejectPayoutSchema } } },
+  },
+  responses: {
+    200: successResponse("Payout rejected successfully", staffPayoutResponseSchema),
+    404: PAYOUT_NOT_FOUND,
+    409: errorResponse("No longer waiting", "Can't change to rejected: it is no longer pending"),
   },
 });

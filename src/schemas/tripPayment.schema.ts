@@ -23,7 +23,7 @@ export const tripPaymentParamsSchema = topUpReferenceParamsSchema;
 // Responses (docs only).
 
 export const startedTripPaymentSchema = z.object({
-  reference: z.string().meta({ example: "NF-3f9a1c0b7d2e4a6f8b1c" }),
+  reference: z.string().meta({ example: "nf3f9a1c0b7d2e4a6f8b1c2d3e" }),
   authorizationUrl: z.url().meta({
     description: "The payment gateway's page to open for the rider",
     example: "https://checkout.paystack.com/0peioxfhpn",
@@ -38,7 +38,7 @@ export const startedTripPaymentSchema = z.object({
 });
 
 export const tripPaymentStatusSchema = z.object({
-  reference: z.string().meta({ example: "NF-3f9a1c0b7d2e4a6f8b1c" }),
+  reference: z.string().meta({ example: "nf3f9a1c0b7d2e4a6f8b1c2d3e" }),
   status: z.enum(["pending", "declined", "success", "failed"]).meta({
     description:
       "pending: not paid yet, check again; declined: the last attempt was refused, start a new payment (or retry on the same page); success: paid; failed: it can't go through any more",

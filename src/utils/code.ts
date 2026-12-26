@@ -1,5 +1,10 @@
 import { randomBytes } from "node:crypto";
 
+// Our reference for a payment or a payout. Lowercase letters and digits, at most 32 characters: every gateway takes that.
+export function newReference(kind: "nf" | "nfp"): string {
+  return `${kind}${randomBytes(12).toString("hex")}`;
+}
+
 // No 0/O or 1/I, so a code read aloud or typed from a screen can't be misread.
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 

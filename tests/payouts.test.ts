@@ -14,7 +14,7 @@ const HOUR = 60 * 60 * 1000;
 // A driver whose wallet, ledger and payouts are cleaned up with them.
 async function newDriver(funds = 0) {
   const driver = await signUpByPhone("driver");
-  trackForCleanup("payouts", { driverUserId: driver.userId });
+  trackForCleanup("payouts", { userId: driver.userId });
   trackForCleanup("transactions", { userId: driver.userId });
   trackForCleanup("wallets", { userId: driver.userId });
   if (funds > 0) {
@@ -146,17 +146,19 @@ describe("ledger is append-only", () => {
 
 describe("POST /drivers/me/payouts", () => {
   it("takes the amount out of balance as a pending payout debit, releasing due earnings first", async () => {
-    const driver = await newDriver(10);
+    const driver = await newDriver(300);
     const method = await payoutMethod(driver);
     await heldEarning(driver.userId, 15, new Date(Date.now() - 1000));
 
-    const res = await requestPayout(driver, method.id, 20);
+    const res = await requestPayout(driver, method.id, 310);
     expectStatus(res, 201);
     expect(res.body.message).toBe("Payout requested successfully");
     expect(res.body.data).toMatchObject({
       driverUserId: driver.userId,
       payoutMethodId: method.id,
-      amount: 20,
+      amount: 310,
+      fee: 1,
+      netAmount: 309,
       status: "pending",
     });
 
@@ -180,9 +182,9 @@ describe("POST /drivers/me/payouts", () => {
   });
 
   it("refuses a second payout while one is waiting", async () => {
-    const driver = await newDriver(50);
+    const driver = await newDriver(300);
     const method = await payoutMethod(driver);
-    expectStatus(await requestPayout(driver, method.id, 10), 201);
+    expectStatus(await requestPayout(driver, method.id, 260), 201);
 
     const res = await requestPayout(driver, method.id, 10);
     expectStatus(res, 409);
@@ -198,7 +200,7 @@ describe("POST /drivers/me/payouts", () => {
     const res = await requestPayout(driver, method.id, 10.01);
     expectStatus(res, 409);
     expect(res.body.error).toBe("Insufficient wallet balance");
-    expect(await db("payouts").where({ driverUserId: driver.userId })).toHaveLength(0);
+    expect(await db("payouts").where({ userId: driver.userId })).toHaveLength(0);
   });
 
   it("refuses a frozen wallet (423)", async () => {
@@ -247,6 +249,20 @@ describe("POST /drivers/me/payouts", () => {
     expect(res.body.error).toBe(`Payout method not found: ${theirs.id}`);
   });
 
+  it("sends a small one straight away, minus the fee, and refuses less than the minimum", async () => {
+    const driver = await newDriver(50);
+    const method = await payoutMethod(driver);
+
+    const low = await requestPayout(driver, method.id, 4.99);
+    expectStatus(low, 400);
+    expect(low.body.error).toBe("Amount must be at least GHS 5");
+
+    const res = await requestPayout(driver, method.id, 20);
+    expectStatus(res, 201);
+    expect(res.body.data).toMatchObject({ amount: 20, fee: 1, netAmount: 19, status: "paid" });
+    expect(await walletModel.getWallet(driver.userId)).toMatchObject({ balance: 30 });
+  });
+
   it("is for drivers only", async () => {
     const res = await requestPayout(rider, "00000000-0000-4000-8000-000000000000", 5);
     expectStatus(res, 403);
@@ -262,9 +278,9 @@ describe("POST /drivers/me/payouts", () => {
 
 describe("POST /drivers/me/payouts/:id/cancel", () => {
   it("puts the amount back and fails the debit; a second cancel is refused", async () => {
-    const driver = await newDriver(30);
+    const driver = await newDriver(300);
     const method = await payoutMethod(driver);
-    const requested = await requestPayout(driver, method.id, 25);
+    const requested = await requestPayout(driver, method.id, 250);
     expectStatus(requested, 201);
     const { id, transactionId } = requested.body.data;
 
@@ -272,23 +288,23 @@ describe("POST /drivers/me/payouts/:id/cancel", () => {
     expectStatus(res, 200);
     expect(res.body.message).toBe("Payout cancelled successfully");
     expect(res.body.data).toMatchObject({ id, status: "cancelled" });
-    expect(await walletModel.getWallet(driver.userId)).toMatchObject({ balance: 30 });
+    expect(await walletModel.getWallet(driver.userId)).toMatchObject({ balance: 300 });
     const debit = await db("transactions").where({ id: transactionId }).first();
     expect(debit.status).toBe("failed");
-    expect(Number(debit.balanceAfter)).toBe(30);
+    expect(Number(debit.balanceAfter)).toBe(300);
 
     const again = await api.post(`/drivers/me/payouts/${id}/cancel`).set(auth(driver.token));
     expectStatus(again, 409);
-    expect(await walletModel.getWallet(driver.userId)).toMatchObject({ balance: 30 });
+    expect(await walletModel.getWallet(driver.userId)).toMatchObject({ balance: 300 });
 
     // With the first one cancelled, a new payout can be requested.
     expectStatus(await requestPayout(driver, method.id, 5), 201);
   });
 
   it("404s another driver's payout", async () => {
-    const owner = await newDriver(10);
+    const owner = await newDriver(300);
     const method = await payoutMethod(owner);
-    const requested = await requestPayout(owner, method.id, 5);
+    const requested = await requestPayout(owner, method.id, 250);
     expectStatus(requested, 201);
     const driver = await newDriver();
 

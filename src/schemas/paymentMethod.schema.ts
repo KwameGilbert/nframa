@@ -43,7 +43,12 @@ const mobileMoneySchema = z.strictObject({
 const bankAccountSchema = z.strictObject({
   type: z.literal("bank_account"),
   displayName,
-  bankCode: z.string().trim().min(1).max(20).meta({ example: "GCB" }),
+  bankCode: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .meta({ description: "Paystack's code for the bank", example: "040100" }),
   bankName: z.string().trim().min(1).max(100).meta({ example: "GCB Bank" }),
   accountNumber: z
     .string()

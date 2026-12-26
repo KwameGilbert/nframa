@@ -1250,13 +1250,20 @@ Authorization: Bearer <accessToken>
   "pendingBalance": 45,
   "status": "active",
   "nextReleaseAt": "2026-10-08T09:30:00.000Z",
-  "currency": "GHS"
+  "currency": "GHS",
+  "topUp": { "minimumAmount": 1, "maximumAmount": 5000 },
+  "withdrawal": {
+    "minimumAmount": 5,
+    "automaticLimit": 200,
+    "fees": { "mobileMoney": 1, "bankAccount": 8 }
+  }
 }
 ```
 
 - `availableBalance` (`balance - heldAmount`) is what can be spent or withdrawn; it never goes below zero.
 - `pendingBalance` is a driver's trip earnings and tips still on hold (24 hours by default, the `finance.earningsHoldHours` setting). Each held credit is a `pending` transaction whose `availableAt` says when it moves into `balance`; `nextReleaseAt` is the earliest one (`null` when nothing is held). Show it as "available on …", not as withdrawable money.
 - `status: "frozen"` means an admin froze the wallet: money still comes in and held credits still release, but anything that takes money out (requesting or paying for a trip, tipping, a payout) answers `423`.
+- `topUp` and `withdrawal` are the limits and fees staff set in the admin app, in GHS. Always show these, never fixed numbers.
 
 ### 1. Request a Payout
 
@@ -1268,24 +1275,35 @@ Content-Type: application/json
 { "payoutMethodId": "<uuid>", "amount": 80 }
 ```
 
-**Drivers only.** `amount` is in GHS, at most 2 decimal places. The amount leaves `balance` at once (a `pending` `payout` transaction), so it can't be spent or requested twice while an admin pays it. Returns the payout (`201`, "Payout requested successfully"):
+**Drivers only.** `amount` is in GHS, at most 2 decimal places. The amount leaves `balance` at once (a `pending` `payout` transaction), so it can't be spent or requested twice. **The driver pays the transfer fee**: it's taken from `amount`, and `netAmount` arrives. Show both before they confirm.
+
+Up to `withdrawal.automaticLimit` in 24 hours the money is sent straight away; more than that waits for staff. Read `status` in the answer (`201`, "Payout requested successfully"): `paid` (sent), `approved` (on its way, read the list again for the result), `failed` (refused, the money is back) or `pending` (waiting for staff).
 
 ```json
 {
   "id": "<uuid>",
+  "userId": "<uuid>",
   "driverUserId": "<uuid>",
   "payoutMethodId": "<uuid>",
+  "paymentMethodId": "<uuid>",
+  "destination": {
+    "type": "mobile_money",
+    "displayName": "MTN ****4567",
+    "details": { "network": "mtn", "phoneNumber": "****4567" }
+  },
   "amount": 80,
-  "status": "pending",
+  "fee": 1,
+  "netAmount": 79,
+  "status": "paid",
   "transactionId": "<uuid>",
-  "decidedAt": null,
+  "decidedAt": "2026-10-07T10:00:00.000Z",
   "note": null,
   "createdAt": "2026-10-07T10:00:00.000Z",
   "updatedAt": "2026-10-07T10:00:00.000Z"
 }
 ```
 
-Errors: `403` `Only drivers can request payouts`; `404` `Payout method not found: <id>` (not the caller's); `409` `Verify this payout method's payment method before requesting a payout`; `409` `The minimum payout to this method is GHS 20` (below the method's `minimumThreshold`); `409` `You already have a payout waiting to be paid` (one `pending` or `approved` payout at a time); `409` `Insufficient wallet balance`; `423` (frozen wallet).
+Errors: `400` `Amount must be at least GHS 5`; `403` `Only drivers can request payouts`; `404` `Payout method not found: <id>` (not the caller's); `409` `Verify this payout method's payment method before requesting a payout`; `409` `The minimum payout to this method is GHS 20` (below the method's `minimumThreshold`); `409` `You already have a payout waiting to be paid` (one `pending` or `approved` payout at a time); `409` `Insufficient wallet balance`; `423` (frozen wallet).
 
 ### 2. List My Payouts
 
@@ -1294,7 +1312,7 @@ GET /drivers/me/payouts?status=pending&page=1&limit=20
 Authorization: Bearer <accessToken>
 ```
 
-Newest first, `{ items, pagination }`. `status` (optional) is one of `pending` (waiting for an admin), `approved` (being paid), `paid`, `rejected`, `failed` (the money is back in the balance for these two; `note` says why) or `cancelled`. `limit` is 1-100 (default 20).
+Newest first, `{ items, pagination }`. `status` (optional) is one of `pending` (waiting for staff), `approved` (being sent), `paid`, `rejected`, `failed` (the money is back in the balance for these two; `note` says why) or `cancelled`. `limit` is 1-100 (default 20).
 
 ### 3. Cancel a Payout
 
@@ -1303,7 +1321,58 @@ POST /drivers/me/payouts/{id}/cancel
 Authorization: Bearer <accessToken>
 ```
 
-Only while it's `pending`: the amount goes back to `balance` and the payout becomes `cancelled` (`200`, "Payout cancelled successfully"). Errors: `404` `Payout not found: <id>` (not the caller's), `409` once an admin has acted on it.
+Only while it's `pending`: the amount goes back to `balance` and the payout becomes `cancelled` (`200`, "Payout cancelled successfully"). Errors: `404` `Payout not found: <id>` (not the caller's), `409` once it was sent or decided on.
+
+---
+
+## Rider Withdrawals
+
+Riders can take wallet money, refunds included, to their mobile money or bank account. It works like a driver's payout: same fee, limits, statuses and errors, with its own routes. **Riders only** (`403` `Only riders can withdraw here`).
+
+### 1. What the Withdraw Screen Needs
+
+```http
+GET /riders/me/withdrawals/options
+Authorization: Bearer <accessToken>
+```
+
+```json
+{
+  "availableBalance": 80,
+  "minimumAmount": 5,
+  "automaticLimit": 200,
+  "currency": "GHS",
+  "destinations": [
+    {
+      "paymentMethodId": "<uuid>",
+      "type": "mobile_money",
+      "displayName": "MTN ****4567",
+      "details": { "network": "mtn", "phoneNumber": "****4567" },
+      "fee": 1,
+      "canWithdraw": true,
+      "reason": null
+    }
+  ]
+}
+```
+
+`destinations` are the rider's saved mobile money and bank accounts (`POST /payment-methods` adds one). The number they sign in with works at once; any other account has `canWithdraw: false` until staff verify it. Show `reason` as it is.
+
+### 2. Withdraw
+
+```http
+POST /riders/me/withdrawals
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+
+{ "paymentMethodId": "<uuid>", "amount": 50 }
+```
+
+`201` "Withdrawal requested successfully" with the withdrawal: the same fields as a payout above, without `driverUserId` and `payoutMethodId`. Errors: `400` below the minimum; `404` not the rider's account; `409` not enough balance, an account that can't be used yet, or one still open (`pending` or `approved`); `423` frozen wallet.
+
+### 3. List and Cancel
+
+`GET /riders/me/withdrawals?status=&page=&limit=` lists them, newest first. `POST /riders/me/withdrawals/{id}/cancel` works only while `pending` and gives the whole amount back.
 
 ---
 
@@ -1465,7 +1534,7 @@ Notifications are categorized by channel (so Android users can mute or customize
 - **Trips:** `trip.requested`, `trip.accepted`, `trip.declined`, `trip.cancelled`, `trip.completed`, `trip.noShow`, `trip.driverArrived` (push-only, not in inbox)
 - **Safety:** `sos.statusChanged`, `report.created`, `report.statusChanged`, `sos.deskAlert` (desk only), `report.deskUrgent` (desk only)
 - **Account:** `account.suspended`, `account.reactivated`, `account.passwordChanged`, `account.contactChanged`, `account.adminAccess`, `driver.verification`, `review.received`
-- **Wallet:** `wallet.topUp`, `wallet.topUpFailed`, `paymentMethod.reviewed`
+- **Wallet:** `wallet.topUp`, `wallet.topUpFailed`, `payout.paid`, `payout.failed`, `paymentMethod.reviewed`
 
 Some pushes show only generic text on the lock screen (sensitive types like `sos.statusChanged`, `report.statusChanged`): the detailed message lives in the inbox.
 

@@ -15,6 +15,7 @@ import "./notification.docs.js";
 import "./overview.docs.js";
 import "./paymentMethod.docs.js";
 import "./payout.docs.js";
+import "./withdrawal.docs.js";
 import "./report.docs.js";
 import "./review.docs.js";
 import "./riderProfile.docs.js";

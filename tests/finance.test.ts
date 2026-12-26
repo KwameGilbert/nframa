@@ -21,7 +21,7 @@ const todayUtc = () => new Date().toISOString().slice(0, 10);
 // An account whose wallet, ledger and payouts are cleaned up with it.
 async function newAccount(role: "rider" | "driver", funds: number) {
   const account = await signUpByPhone(role);
-  trackForCleanup("payouts", { driverUserId: account.userId });
+  trackForCleanup("payouts", { userId: account.userId });
   trackForCleanup("transactions", { userId: account.userId });
   trackForCleanup("wallets", { userId: account.userId });
   await walletModel.record({
@@ -65,12 +65,12 @@ beforeAll(async () => {
     createSignedInAdmin(superAdmin.token, { trips: { read: true } }),
     createSignedInAdmin(superAdmin.token, { users: { update: true } }),
   ]);
-  [rider, driver] = await Promise.all([newAccount("rider", 40), newAccount("driver", 100)]);
+  [rider, driver] = await Promise.all([newAccount("rider", 40), newAccount("driver", 500)]);
 
   const payout = await api
     .post("/drivers/me/payouts")
     .set(auth(driver.token))
-    .send({ amount: 30, payoutMethodId: await payoutMethod(driver) });
+    .send({ amount: 230, payoutMethodId: await payoutMethod(driver) });
   expectStatus(payout, 201);
   payoutId = payout.body.data.id;
 });
@@ -107,7 +107,7 @@ describe("GET /admin/finance/overview", () => {
     );
     expect(liabilities.riderBalances).toBeGreaterThanOrEqual(40);
     expect(payouts.pending.count).toBeGreaterThanOrEqual(1);
-    expect(payouts.pending.amount).toBeGreaterThanOrEqual(30);
+    expect(payouts.pending.amount).toBeGreaterThanOrEqual(230);
     expect(Number.isInteger(frozenWallets)).toBe(true);
 
     expect(cashFlow).toHaveLength(7);
@@ -135,7 +135,7 @@ describe("GET /admin/finance/transactions", () => {
       account: "user",
       user: { id: driver.userId, fullName: driver.fullName, role: "driver" },
     });
-    expect(totals).toEqual({ credits: 100, debits: 30 });
+    expect(totals).toEqual({ credits: 500, debits: 230 });
   });
 
   it("filters by type, direction and search", async () => {
@@ -187,7 +187,7 @@ describe("GET /admin/finance/wallets", () => {
     expectStatus(res, 200);
     const wallet = res.body.data.items.find((w: { userId: string }) => w.userId === driver.userId);
     expect(wallet).toMatchObject({
-      balance: 70,
+      balance: 270,
       status: "active",
       lifetimeTopUps: 0,
       user: { id: driver.userId, role: "driver" },
@@ -232,8 +232,15 @@ describe("GET /admin/finance/payouts", () => {
     expectStatus(res, 200);
     const payout = res.body.data.items.find((p: { id: string }) => p.id === payoutId);
     expect(payout).toMatchObject({
-      amount: 30,
+      amount: 230,
+      fee: 1,
+      netAmount: 229,
       status: "pending",
+      user: { id: driver.userId, role: "driver" },
+      destination: {
+        type: "mobile_money",
+        details: { phoneNumber: expect.stringMatching(/^\*{4}\d{4}$/) },
+      },
       driver: { id: driver.userId, fullName: driver.fullName },
       payoutMethod: { type: "mobile_money", displayName: expect.any(String) },
     });

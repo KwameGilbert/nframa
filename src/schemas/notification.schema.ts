@@ -44,7 +44,7 @@ export const notificationResponseSchema = z.object({
   body: z.string().meta({ example: "Your driver accepted your trip for Mon 5 Oct, 07:30." }),
   data: z.record(z.string(), z.string()).meta({
     description:
-      "Ids only, for routing a tap: any of tripId, commuteId, tripDate, incidentId, reportId, transactionId, status. Never names, phone numbers, codes or text anyone typed",
+      "Ids only, for routing a tap: any of tripId, commuteId, tripDate, incidentId, reportId, transactionId, payoutId, status. Never names, phone numbers, codes or text anyone typed",
     example: { tripId: "3f2b8c1e-6d4a-4e9b-9a57-1c0d8e2f7b34", tripDate: "2026-10-05" },
   }),
   readAt: z.iso

@@ -1,10 +1,10 @@
-import { randomBytes } from "node:crypto";
 import { driverProfileModel } from "../models/driverProfile.model.js";
 import { settingModel } from "../models/setting.model.js";
 import { paidTripIds, transactionModel, type Transaction } from "../models/transaction.model.js";
 import { tripModel, type Trip } from "../models/trip.model.js";
 import { userModel } from "../models/user.model.js";
 import { AppError } from "../utils/AppError.js";
+import { newReference } from "../utils/code.js";
 import { roundMoney, toPesewas } from "../utils/money.js";
 import { activePaymentProvider, type StartedPayment } from "./payment.service.js";
 import { confirmTopUp, type TopUpOutcome } from "./wallet.service.js";
@@ -32,7 +32,7 @@ export async function startTripPayment(
   );
   // Summed in pesewas, so a long list can't drift by a float rounding.
   const amountPesewas = trips.reduce((sum, trip) => sum + toPesewas(trip.totalAmount), 0);
-  const reference = `NF-${randomBytes(12).toString("hex")}`;
+  const reference = newReference("nf");
   const transaction = await transactionModel.createPendingTopUp({
     userId: riderUserId,
     amount: amountPesewas / 100,

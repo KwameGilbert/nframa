@@ -2,27 +2,37 @@ import { Router } from "express";
 import { validate } from "../middlewares/validate.js";
 import { authenticate } from "../middlewares/authenticate.js";
 import { requirePermission } from "../middlewares/authorize.js";
-import { payoutLimit } from "../middlewares/rateLimit.js";
+import { payoutBrowseLimit, payoutLimit } from "../middlewares/rateLimit.js";
 import {
   adminListPayoutMethodsQuerySchema,
   createPayoutMethodSchema,
   listPayoutsQuerySchema,
   payoutMethodParamsSchema,
   payoutParamsSchema,
+  rejectPayoutSchema,
   requestPayoutSchema,
+  requestWithdrawalSchema,
   updatePayoutMethodSchema,
 } from "../schemas/payout.schema.js";
 import {
+  adminApprovePayout,
   adminListPayoutMethods,
+  adminRejectPayout,
   adminUpdatePayoutMethod,
   cancelPayout,
   createPayoutMethod,
   deletePayoutMethod,
   listPayoutMethods,
   listPayouts,
-  requestPayout,
+  requestDriverPayout,
   updatePayoutMethod,
 } from "../controllers/payout.controller.js";
+import {
+  cancelWithdrawal,
+  getWithdrawalOptions,
+  listWithdrawals,
+  requestWithdrawal,
+} from "../controllers/withdrawal.controller.js";
 
 export const payoutRouter = Router();
 
@@ -56,7 +66,7 @@ payoutRouter.post(
   authenticate,
   payoutLimit,
   validate({ body: requestPayoutSchema }),
-  requestPayout,
+  requestDriverPayout,
 );
 
 payoutRouter.get(
@@ -75,7 +85,57 @@ payoutRouter.post(
   cancelPayout,
 );
 
+// A rider's own withdrawals.
+payoutRouter.get(
+  "/riders/me/withdrawals/options",
+  authenticate,
+  payoutBrowseLimit,
+  getWithdrawalOptions,
+);
+
+payoutRouter.post(
+  "/riders/me/withdrawals",
+  authenticate,
+  payoutLimit,
+  validate({ body: requestWithdrawalSchema }),
+  requestWithdrawal,
+);
+
+payoutRouter.get(
+  "/riders/me/withdrawals",
+  authenticate,
+  payoutBrowseLimit,
+  validate({ query: listPayoutsQuerySchema }),
+  listWithdrawals,
+);
+
+payoutRouter.post(
+  "/riders/me/withdrawals/:id/cancel",
+  authenticate,
+  payoutLimit,
+  validate({ params: payoutParamsSchema }),
+  cancelWithdrawal,
+);
+
 // Staff.
+payoutRouter.post(
+  "/admin/payouts/:id/approve",
+  authenticate,
+  payoutBrowseLimit,
+  requirePermission("payouts", "update"),
+  validate({ params: payoutParamsSchema }),
+  adminApprovePayout,
+);
+
+payoutRouter.post(
+  "/admin/payouts/:id/reject",
+  authenticate,
+  payoutBrowseLimit,
+  requirePermission("payouts", "update"),
+  validate({ params: payoutParamsSchema, body: rejectPayoutSchema }),
+  adminRejectPayout,
+);
+
 payoutRouter.get(
   "/admin/payout-methods",
   authenticate,
