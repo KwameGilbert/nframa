@@ -971,10 +971,7 @@ describe("the reports desk room", () => {
       "admin:reports",
     ]);
     expect(await joined(staff.userId, "admin")).toContain("admin:reports");
-    expect(await joined(usersAdmin.userId, "admin")).toEqual([
-      `user:${usersAdmin.userId}`,
-      "admin:safety",
-    ]);
+    expect(await joined(usersAdmin.userId, "admin")).toEqual([`user:${usersAdmin.userId}`]);
     expect(await joined(outsider.userId, "admin")).toEqual([`user:${outsider.userId}`]);
     expect(await joined(rider.userId, "user")).toEqual([`user:${rider.userId}`]);
   });
