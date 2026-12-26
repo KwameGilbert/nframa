@@ -20,6 +20,7 @@ interface InitializeBody {
 const initialized = new Map<string, InitializeBody>(); // by reference
 const forced = new Map<string, Partial<PaystackResult>>();
 const failingEmails = new Set<string>();
+const failingChecks = new Set<string>(); // by reference
 
 // Transfers out, by our reference. What happens to one is decided by the account it goes to (planTransfer).
 type TransferPlan =
@@ -84,6 +85,7 @@ export function answerPaystack(url: string, init?: RequestInit): Response {
 
   // By default a payment has gone through for exactly the amount it was started with.
   const reference = decodeURIComponent(url.split("/transaction/verify/")[1] ?? "");
+  if (failingChecks.has(reference)) return answer(500, "Paystack is unavailable");
   const started = initialized.get(reference);
   if (!started) return answer(404, "Transaction reference not found");
 
@@ -114,6 +116,12 @@ export function forcePaystackResult(reference: string, result: Partial<PaystackR
 // Makes starting a payment fail for this payer email.
 export function failPaystackInitFor(email: string) {
   failingEmails.add(email);
+}
+
+// Makes looking up this payment fail, or work again.
+export function failPaystackCheckFor(reference: string, fails: boolean) {
+  if (fails) failingChecks.add(reference);
+  else failingChecks.delete(reference);
 }
 
 // How transfers to this account number (as Paystack sees it: 0541234567) will go.

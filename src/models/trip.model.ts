@@ -409,7 +409,7 @@ class TripModel extends BaseModel<Trip> {
   }
 
   // Pending requests and unpaid trips past expiresAt are expired lazily, by whoever reads them next (and by the
-  // earnings release sweep, so a paid request's money comes back even if nobody looks). Safe to run anytime: most
+  // expireTripRequests job, so a paid request's money comes back even if nobody looks). Safe to run anytime: most
   // hold no money, and those already paid release it one by one under the trip lock. criteria narrows it (e.g. to one
   // commute or rider). Returns how many expired.
   async expireStale(criteria: TripCriteria = {}): Promise<number> {
@@ -453,7 +453,7 @@ class TripModel extends BaseModel<Trip> {
     return rows.map((row) => row.id);
   }
 
-  // Settles, lazily (there is no cron), what nobody finished: stale pending requests expire, and
+  // Settles, lazily (only expiry also has a cron job), what nobody finished: stale pending requests expire, and
   // trips.staleAfterHours after the scheduled drop-off an accepted trip never scanned becomes a no-show (by the
   // system, hold released) and a boarded one is completed (the driver is paid). Each trip goes through the same
   // locked, status-checked transaction as the driver's own action, so running alongside one is safe.
@@ -813,7 +813,7 @@ class TripModel extends BaseModel<Trip> {
   }
 
   // Pays a charged trip out: the driver's earnings, held (pending, in pendingBalance) until heldUntil(at), then moved
-  // into the balance by the earnings release sweep; and the platform's cut (platform fee plus booking fee), on the
+  // into the balance by the releaseDueEarnings job; and the platform's cut (platform fee plus booking fee), on the
   // platform account. transactions_one_per_trip_type refuses a second time.
   private async payOut(trx: Knex.Transaction, trip: Trip, at: Date) {
     if (trip.driverEarnings > 0) {

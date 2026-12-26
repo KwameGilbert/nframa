@@ -59,6 +59,21 @@ docker run --rm --env-file .env nframa-api-migrate pnpm seed
 The env file uses the same `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` (and `DB_SSL=true` for a
 hosted database) as local development. See `.env.example` for everything else.
 
+### Background jobs
+
+The server also runs the background jobs (`src/crons`): checking payments and withdrawals whose result never arrived,
+releasing earnings, expiring requests and so on. To run them in a container of their own, set `RUN_CRONS=false` on the
+server and start the same image with:
+
+```bash
+docker run -d --no-healthcheck --stop-timeout 20 --env-file .env nframa-api \
+  node --import ./dist/instrument.js dist/cron.js
+```
+
+It serves no `/health`, hence `--no-healthcheck`; `--stop-timeout` lets a payment check that is under way finish.
+
+`pnpm cron <name>` runs one job once, such as `pnpm cron checkOlderPayments`.
+
 ## CI
 
 Every push to `main` and every pull request runs [.github/workflows/ci.yml](.github/workflows/ci.yml):

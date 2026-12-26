@@ -326,6 +326,15 @@ export function notifyPayoutResult(
       });
 }
 
+// Every admin who can read payouts (or finance, for payments), about money no gateway can say the end of.
+export function notifyMoneyDesk(kind: "withdrawals" | "payments", count: number) {
+  const what = `${count} ${count === 1 ? kind.slice(0, -1) : kind}`;
+  return deliverToDesk(kind === "withdrawals" ? "payouts" : "finance", "finance.deskAlert", {
+    title: `${what} need${count === 1 ? "s" : ""} checking`,
+    body: "There's still no clear result after days. Check with the payment gateway.",
+  });
+}
+
 export function notifyPaymentMethod(userId: string, status: "verified" | "failed") {
   return deliverNotification(
     userId,

@@ -149,9 +149,12 @@ export const activityLogResponseSchema = z.object({
     description: "Why it failed, as the client was told; null on success",
     example: "Invalid email or password",
   }),
-  method: z.string().meta({ example: "PATCH" }),
+  method: z.string().meta({
+    description: "The request's method, or CRON when a background job did it",
+    example: "PATCH",
+  }),
   path: z.string().meta({
-    description: "Request path, without the query string",
+    description: "Request path, without the query string; for CRON, the job's name",
     example: "/settings/fares.baseFare",
   }),
   requestBody: snapshotSchema.meta({

@@ -51,8 +51,25 @@ interface Mail {
   body: string;
 }
 
+const pending = new Set<Promise<void>>();
+
+// Resolves once every email started so far is sent. The process waits on this before it exits.
+export async function flushEmails() {
+  await Promise.all([...pending]);
+}
+
+function track(sending: Promise<void>): Promise<void> {
+  const tracked = sending.finally(() => pending.delete(tracked));
+  pending.add(tracked);
+  return tracked;
+}
+
+function notifyUser(userId: string, build: (name: string) => Mail) {
+  return track(emailUser(userId, build));
+}
+
 // `name` is the account's first name, already escaped.
-async function notifyUser(userId: string, build: (name: string) => Mail) {
+async function emailUser(userId: string, build: (name: string) => Mail) {
   try {
     const user = await userModel.findById(userId);
     if (!user?.email) return;

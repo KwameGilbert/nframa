@@ -13,6 +13,8 @@ export interface TopUpOutcome {
   credited: boolean;
   // The gateway says the last attempt was declined. The transaction stays pending: a checkout can be retried.
   declined?: boolean;
+  // The gateway can't say yet how it went. Not set for a payment the payer never finished.
+  unclear?: boolean;
   // Set when this call marked the top-up failed, with why; the caller records it in the audit trail.
   failedNow?: string;
 }
@@ -44,6 +46,7 @@ export async function confirmTopUp(topUp: Transaction): Promise<TopUpOutcome> {
     return failed(topUp, `${provider.label} reported the payment as reversed`);
   }
   if (payment.status === "declined") return { ...unchanged, declined: true };
+  if (payment.status === "pending") return { ...unchanged, unclear: true };
   if (payment.status !== "success") return unchanged;
 
   const expected = toPesewas(topUp.amount);

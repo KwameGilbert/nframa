@@ -186,7 +186,7 @@ export async function rejectPayout(id: string, adminId: string, note: string) {
 
 // Hands an approved payout to its gateway, once: a payout is never sent twice. When the answer doesn't say what
 // happened (a timeout, a gateway error), the money may be on its way, so it stays approved until the webhook or the
-// sweep finds out. Never throws: the payout is saved either way.
+// checkSentWithdrawals job finds out. Never throws: the payout is saved either way.
 async function send(payout: Payout): Promise<PayoutOutcome> {
   try {
     const { name, details } = payout.destination!;
@@ -249,17 +249,4 @@ async function settle(payout: Payout, check: TransferCheck): Promise<PayoutOutco
 function announce(payout: Payout): void {
   void notifyPayoutResult(payout.userId, payout);
   void sendPayoutEmail(payout.userId, payout);
-}
-
-// Finds out what became of payouts whose webhook never came. One failing check doesn't stop the rest.
-export async function recheckPayouts(): Promise<void> {
-  for (const payout of await payoutModel.listUnsettled(
-    new Date(Date.now() - constants.payments.PAYOUT_RECHECK_AFTER_MS),
-  )) {
-    try {
-      await checkPayout(payout);
-    } catch (err) {
-      logger.warn({ err, payoutId: payout.id }, "Couldn't check a payout");
-    }
-  }
 }
