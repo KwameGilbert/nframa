@@ -3,6 +3,7 @@ import { afterAll, beforeAll, vi } from "vitest";
 import db from "../src/database/knex.js";
 import { logOutSuperAdmin } from "./helpers/actors.js";
 import { cleanupTestData } from "./helpers/cleanup.js";
+import { answerHubtel, isHubtel } from "./helpers/hubtel.js";
 import { answerPaystack } from "./helpers/paystack.js";
 import { seed as bootstrapAdminSeed } from "../src/database/seeds/001_bootstrap_admin.js";
 import { seed as defaultSettingsSeed } from "../src/database/seeds/002_default_settings.js";
@@ -126,17 +127,24 @@ vi.mock("../src/services/socialAuth.service.js", async (importActual) => {
   };
 });
 
-// No test calls Paystack: requests to its API are answered by tests/helpers/paystack.ts, which tests steer, and every
-// other request goes through untouched. The gateway code and the webhook signature check stay real, against this key.
+// No test calls Paystack or Hubtel: requests to their APIs are answered by tests/helpers/paystack.ts and hubtel.ts,
+// which tests steer, and every other request goes through untouched. The gateway code and the webhook signature check stay real, against this key.
 process.env.PAYMENT_PROVIDER = "paystack";
 process.env.PAYSTACK_SECRET_KEY = "test-paystack-secret";
 delete process.env.PAYSTACK_FALLBACK_EMAIL_DOMAIN;
+Object.assign(process.env, {
+  HUBTEL_API_ID: "test-id",
+  HUBTEL_API_KEY: "test-key",
+  HUBTEL_COLLECTION_ACCOUNT: "collection-1",
+  HUBTEL_DISBURSEMENT_ACCOUNT: "disbursement-1",
+  PUBLIC_API_URL: "https://api.nframa.test/",
+});
+delete process.env.HUBTEL_SANDBOX;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input);
-  return url.startsWith("https://api.paystack.co/")
-    ? answerPaystack(url, init)
-    : realFetch(input, init);
+  if (url.startsWith("https://api.paystack.co/")) return answerPaystack(url, init);
+  return isHubtel(url) ? answerHubtel(url, init) : realFetch(input, init);
 };
 
 // No test calls Expo: sending and receipts go to tests/helpers/pushMock.ts, which tests steer and inspect.

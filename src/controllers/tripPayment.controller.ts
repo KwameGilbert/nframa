@@ -18,14 +18,17 @@ function riderId(req: Request): string {
 
 export async function startPayment(req: Request, res: Response) {
   const userId = riderId(req);
-  const { tripIds, method } = req.validated.body as StartTripPaymentInput;
+  const { tripIds, method, paymentMethodId } = req.validated.body as StartTripPaymentInput;
 
   // A frozen wallet can't hold money for a trip, so the rider would pay for nothing.
   if ((await walletModel.getWallet(userId)).status === "frozen") {
     throw AppError.locked("This wallet is frozen");
   }
   await tripModel.settleStale({ riderUserId: userId });
-  const { transaction, checkout } = await startTripPayment(userId, tripIds, method);
+  const { transaction, checkout } = await startTripPayment(userId, tripIds, {
+    method,
+    paymentMethodId,
+  });
 
   sendCreated(res, "Payment started successfully", {
     reference: transaction.providerReference,

@@ -6,7 +6,11 @@ import { walletModel } from "../models/wallet.model.js";
 import { settingModel } from "../models/setting.model.js";
 import { payoutModel, type Payout } from "../models/payout.model.js";
 import { userModel } from "../models/user.model.js";
-import { findPaymentProvider, providerForPaying } from "../services/payment.service.js";
+import {
+  findPaymentProvider,
+  phoneToPrompt,
+  providerForPaying,
+} from "../services/payment.service.js";
 import {
   checkPayout,
   getWithdrawalTerms,
@@ -158,7 +162,7 @@ export async function listTransactions(req: Request, res: Response) {
 
 export async function startTopUp(req: Request, res: Response) {
   const userId = callerId(req);
-  const { amount, method } = req.validated.body as TopUpInput;
+  const { amount, method, paymentMethodId } = req.validated.body as TopUpInput;
 
   const { name: providerName, provider } = providerForPaying(method);
   const limits = await settingModel.getValues(["wallet.minTopUp", "wallet.maxTopUp"]);
@@ -176,6 +180,10 @@ export async function startTopUp(req: Request, res: Response) {
     );
   }
 
+  const user = await userModel.findById(userId);
+  if (!user) throw AppError.unauthorized();
+  const phone = await phoneToPrompt(user, { method, paymentMethodId });
+
   const reference = newReference("nf");
   const topUp = await transactionModel.createPendingTopUp({
     userId,
@@ -186,13 +194,13 @@ export async function startTopUp(req: Request, res: Response) {
 
   let payment;
   try {
-    const user = await userModel.findById(userId);
     payment = await provider.startPayment({
       reference,
       amountPesewas: toPesewas(amount),
-      payer: { userId, email: user?.email ?? null },
+      payer: { userId, email: user.email },
       metadata: { userId, transactionId: topUp.id },
       method,
+      phone,
     });
   } catch (err) {
     const reason = `${provider.label} couldn't start the payment`;

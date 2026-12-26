@@ -2,14 +2,15 @@
 
 Things we decided to leave out for now, so they aren't forgotten. When one is picked up again, move its entry into a plan and delete it here.
 
-| Feature                      | Parked on  | State               |
-| ---------------------------- | ---------- | ------------------- |
-| Waiting charges              | 2026-12-25 | Built, switched off |
-| SOS alerts                   | 2026-12-26 | Built, switched off |
-| Mobile money prompt on phone | 2026-12-25 | Not built           |
-| Reselling a freed seat       | 2026-12-26 | Not built           |
-| Choosing between roads       | 2026-12-26 | Not built           |
-| Leaving the planned road     | 2026-12-26 | Not built           |
+| Feature                  | Parked on  | State               |
+| ------------------------ | ---------- | ------------------- |
+| Waiting charges          | 2026-12-25 | Built, switched off |
+| SOS alerts               | 2026-12-26 | Built, switched off |
+| Phone prompt on Paystack | 2026-12-25 | Hubtel only         |
+| Refunds to mobile money  | 2026-12-26 | Not built           |
+| Reselling a freed seat   | 2026-12-26 | Not built           |
+| Choosing between roads   | 2026-12-26 | Not built           |
+| Leaving the planned road | 2026-12-26 | Not built           |
 
 ## Waiting charges
 
@@ -27,13 +28,19 @@ A rider or driver holding a button to alert our safety team, and the team's desk
 - **Kept on purpose:** the `sos` permission still exists, because saved roles hold it, and so do the `sos.*` notification types, because old notifications use them.
 - **To turn on:** search each repo for "SOS is off" and uncomment what it marks, put back the wording around it (help, reports, emergency contact docs), and change `describe.skip` back in `tests/sosIncidents.test.ts`, `tests/pushSafety.test.ts` and `tests/email.test.ts`. Release the server and the admin site before the apps, or an alert would go nowhere.
 
-## Mobile money prompt on phone
+## Phone prompt on Paystack
 
 Charging the rider's mobile money number directly, so they only approve a prompt, instead of opening Paystack's page.
 
-- **Now:** paying by mobile money opens Paystack's page (`POST /trip-payments` returns its address).
-- **Needs:** Paystack's Charge API enabled and tested for each network (MTN, Telecel, AirtelTigo), including any that text the rider a code. It fits in as another method on `PaymentProvider`; settling and confirming stay the same.
+- **Now:** the server does this on Hubtel (`method: "prompt"`). On Paystack, paying by mobile money opens its page.
+- **Needs:** Paystack's Charge API enabled and tested for each network (MTN, Telecel, AirtelTigo), including any that text the rider a code. It fits in as `prompt` in its `options` and `startPayment`; settling and confirming stay the same.
 - **Careful:** a prompt whose start timed out may still reach the phone, so its payment must stay `pending`, never `failed`.
+
+## Refunds to mobile money
+
+Sending a rider's money back to the phone it came from, instead of to their wallet. Hubtel can do this in full within 45 days.
+
+- **Now:** a refund goes to the wallet, and the rider can withdraw it.
 
 ## Reselling a freed seat
 

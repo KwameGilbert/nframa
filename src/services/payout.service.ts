@@ -13,7 +13,7 @@ import { settingModel } from "../models/setting.model.js";
 import type { User } from "../models/user.model.js";
 import { AppError } from "../utils/AppError.js";
 import { newReference } from "../utils/code.js";
-import { maskedDetails } from "../utils/paymentDetails.js";
+import { isGhanaNumber, maskedDetails } from "../utils/paymentDetails.js";
 import { roundMoney, toPesewas } from "../utils/money.js";
 import { sendPayoutEmail } from "./email.service.js";
 import { notifyPayoutResult } from "./notificationEvents.service.js";
@@ -68,17 +68,6 @@ export function staffPayoutView(payout: Payout) {
   };
 }
 
-// The number the person signs in with, proven by a code: money can go there without staff checking it first.
-export function isOwnNumber(method: PaymentMethod, user: User): boolean {
-  return (
-    method.type === "mobile_money" &&
-    user.isPhoneVerified &&
-    !!user.phoneCountryCode &&
-    !!user.phoneNumber &&
-    method.metadata.phoneNumber === `${user.phoneCountryCode}${user.phoneNumber}`
-  );
-}
-
 // Why the gateway in use can't send money to this account; undefined when it can.
 export function whyNotPayable({
   type,
@@ -91,7 +80,7 @@ export function whyNotPayable({
     }
     return canPayBank(metadata) ? undefined : "Money can't be sent to this bank right now";
   }
-  return /^\+233\d{9}$/.test(String(metadata.phoneNumber))
+  return isGhanaNumber(metadata.phoneNumber)
     ? undefined
     : "Money can only be sent to a Ghana mobile money number";
 }
@@ -218,39 +207,70 @@ async function send(payout: Payout): Promise<PayoutOutcome> {
 // Asks the gateway how a payout went and settles it. Never trusts a webhook's own status. Safe to call any number of
 // times.
 export async function checkPayout(payout: Payout): Promise<PayoutOutcome> {
+  return settle(payout, await askGateway(payout));
+}
+
+function askGateway(payout: Payout): Promise<TransferCheck> {
   const provider = providerOf(payout);
-  const check = await provider.checkTransfer(payout.providerReference!).catch((err: unknown) => {
+  return provider.checkTransfer(payout.providerReference!).catch((err: unknown) => {
     throw Object.assign(
       AppError.badGateway(`Couldn't check the payout with ${provider.label}, try again`),
       { cause: err },
     );
   });
-  return settle(payout, check);
 }
 
-async function settle(payout: Payout, check: TransferCheck): Promise<PayoutOutcome> {
-  const neverStarted =
-    check.status === "notFound" &&
-    payout.status === "approved" &&
-    Date.now() - payout.decidedAt!.getTime() > constants.payments.PAYOUT_NEVER_STARTED_AFTER_MS;
-
-  if (check.status !== "success" && check.status !== "failed" && !neverStarted) {
-    return { payout, changed: false };
+// For staff who looked a payout up at the gateway and didn't find it: gives the money back. Only after a day, and only
+// when the gateway, asked once more, still can't say what became of it.
+export async function markPayoutNotSent(payout: Payout, reason: string): Promise<PayoutOutcome> {
+  if (payout.status !== "approved") {
+    throw AppError.conflict("Only a payout that is being sent can be marked as not sent");
   }
+  if (!isDayOld(payout)) {
+    throw AppError.conflict("Wait until 24 hours after it was sent: it may still arrive");
+  }
+  const check = await askGateway(payout);
+  if (check.status === "pending") {
+    throw AppError.conflict(`${providerOf(payout).label} is still working on this payout`);
+  }
+  const outcome = await settle(payout, check);
+  return outcome.payout.status === "approved"
+    ? record(payout, `Marked as not sent by staff: ${reason}`, { neverSent: true })
+    : outcome;
+}
 
+const isDayOld = ({ decidedAt }: Payout) =>
+  Date.now() - decidedAt!.getTime() > constants.payments.PAYOUT_NEVER_STARTED_AFTER_MS;
+
+async function settle(payout: Payout, check: TransferCheck): Promise<PayoutOutcome> {
+  if (check.status === "success") return record(payout, null);
+  if (check.status === "failed") {
+    return record(payout, check.reason ?? "The gateway reported the transfer as failed");
+  }
+  return check.status === "notFound" && payout.status === "approved" && isDayOld(payout)
+    ? record(payout, "The gateway never got the transfer", { neverSent: true })
+    : { payout, changed: false };
+}
+
+// Records that a payout was paid, or why it failed, and tells its owner. neverSent: a conclusion rather than the
+// gateway's word, so it must not undo a payout that turned out paid in the meantime.
+async function record(
+  { id }: Payout,
+  failureReason: string | null,
+  { neverSent = false } = {},
+): Promise<PayoutOutcome> {
   const outcome = await payoutModel.settle(
-    payout.id,
-    check.status === "success"
+    id,
+    failureReason === null
       ? { status: "paid" }
-      : {
-          status: "failed",
-          note: FAILED_NOTE,
-          failureReason: check.reason ?? `The gateway reported the transfer as ${check.status}`,
-        },
+      : { status: "failed", note: FAILED_NOTE, failureReason },
+    { evenIfPaid: !neverSent },
   );
+  if (failureReason === null && outcome.payout.status === "failed") {
+    logger.error({ payoutId: id }, "A payout was paid after its money went back to the wallet");
+  }
   if (outcome.changed) {
     if (outcome.payout.status === "failed") {
-      const { id, failureReason } = outcome.payout;
       logger.warn({ payoutId: id, failureReason }, "Payout failed: money returned to the wallet");
     }
     announce(outcome.payout);

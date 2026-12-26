@@ -8,10 +8,13 @@ import { sendPayoutMethodEmail } from "../services/email.service.js";
 import { notifyPayout } from "../services/notificationEvents.service.js";
 import {
   approvePayout,
+  checkPayout,
+  markPayoutNotSent,
   payoutView,
   rejectPayout,
   requestPayout,
   staffPayoutView,
+  type PayoutOutcome,
 } from "../services/payout.service.js";
 import { AppError } from "../utils/AppError.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
@@ -19,6 +22,7 @@ import type {
   AdminListPayoutMethodsQuery,
   CreatePayoutMethodInput,
   ListPayoutsQuery,
+  MarkPayoutNotSentInput,
   RejectPayoutInput,
   RequestPayoutInput,
   UpdatePayoutMethodInput,
@@ -320,6 +324,56 @@ export async function adminRejectPayout(req: Request, res: Response) {
 
   sendSuccess(res, "Payout rejected successfully", staffPayoutView(payout));
   logDecision(req, payout, "reject");
+}
+
+// For a payout whose result never came: asks the gateway now rather than waiting for the background job.
+export async function adminCheckPayout(req: Request, res: Response) {
+  const payout = await loadPayout(req);
+  if (payout.status !== "approved" && payout.status !== "paid") {
+    throw AppError.conflict("Only a payout that was sent can be checked");
+  }
+  const outcome = await checkPayout(payout);
+
+  sendSuccess(res, "Payout checked successfully", staffPayoutView(outcome.payout));
+  logResult(req, payout, outcome, "payout.check", "Checked a payout with the gateway");
+}
+
+export async function adminMarkPayoutNotSent(req: Request, res: Response) {
+  const { reason } = req.validated.body as MarkPayoutNotSentInput;
+  const payout = await loadPayout(req);
+  const outcome = await markPayoutNotSent(payout, reason);
+
+  // Asking the gateway once more may have shown that it was paid after all: read status in the answer.
+  sendSuccess(res, "Payout updated successfully", staffPayoutView(outcome.payout));
+  logResult(req, payout, outcome, "payout.markNotSent", "Marked a payout as not sent");
+}
+
+async function loadPayout(req: Request): Promise<Payout> {
+  const { id } = req.validated.params as { id: string };
+  const payout = await payoutModel.findById(id);
+  if (!payout) {
+    throw AppError.notFound(`Payout not found: ${id}`);
+  }
+  return payout;
+}
+
+function logResult(
+  req: Request,
+  before: Payout,
+  { payout, changed }: PayoutOutcome,
+  action: string,
+  what: string,
+) {
+  if (!changed) return;
+  logActivity(req, {
+    module: "payouts",
+    targetType: "payout",
+    action,
+    description: `${what}: GHS ${payout.amount.toFixed(2)} is now ${payout.status}`,
+    targetId: payout.id,
+    before: staffPayoutView(before),
+    after: staffPayoutView(payout),
+  });
 }
 
 function logDecision(req: Request, payout: Payout, decision: "approve" | "reject") {

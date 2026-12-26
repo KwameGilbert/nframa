@@ -2,6 +2,7 @@ import { registry, errorResponse, successResponse } from "./registry.js";
 import {
   adminListPayoutMethodsQuerySchema,
   createPayoutMethodSchema,
+  markPayoutNotSentSchema,
   listPayoutsQuerySchema,
   payoutMethodListResponseSchema,
   payoutMethodPageResponseSchema,
@@ -221,5 +222,51 @@ registry.registerPath({
     200: successResponse("Payout rejected successfully", staffPayoutResponseSchema),
     404: PAYOUT_NOT_FOUND,
     409: errorResponse("No longer waiting", "Can't change to rejected: it is no longer pending"),
+  },
+});
+
+const GATEWAY_SILENT = errorResponse(
+  "The gateway couldn't be asked: nothing changed",
+  "Couldn't check the payout with Hubtel, try again",
+);
+
+registry.registerPath({
+  method: "post",
+  path: "/admin/payouts/{id}/check",
+  tags: ["Admin - Payouts"],
+  summary: "Ask the gateway about a sent payout now",
+  description:
+    "Needs payouts: update. For a payout that stays approved: asks the gateway what became of it, instead of waiting for the server to do it by itself (every minute). Read status in the answer; approved means the gateway still can't say.",
+  request: { params: payoutParamsSchema },
+  responses: {
+    200: successResponse("Payout checked successfully", staffPayoutResponseSchema),
+    404: PAYOUT_NOT_FOUND,
+    409: errorResponse(
+      "It was never sent, or has ended",
+      "Only a payout that was sent can be checked",
+    ),
+    502: GATEWAY_SILENT,
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/admin/payouts/{id}/mark-not-sent",
+  tags: ["Admin - Payouts"],
+  summary: "Give back the money of a payout that was never sent",
+  description:
+    "Needs payouts: update. The last resort for a payout that is still approved 24 hours after it was sent. First look its providerReference up at the gateway: if the money did go out, this pays the person twice. The gateway is asked once more, and its answer wins when it has one: read status in the answer, which is failed when the money went back to the wallet, or paid when it had arrived after all.",
+  request: {
+    params: payoutParamsSchema,
+    body: { content: { "application/json": { schema: markPayoutNotSentSchema } } },
+  },
+  responses: {
+    200: successResponse("Payout updated successfully", staffPayoutResponseSchema),
+    404: PAYOUT_NOT_FOUND,
+    409: errorResponse(
+      "Not being sent, sent less than 24 hours ago, or the gateway is still working on it",
+      "Wait until 24 hours after it was sent: it may still arrive",
+    ),
+    502: GATEWAY_SILENT,
   },
 });

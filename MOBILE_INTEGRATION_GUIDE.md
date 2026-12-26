@@ -884,7 +884,8 @@ GET /banks
 Authorization: Bearer <accessToken>
 ```
 
-- `GET /payment-options` returns `items`, in the order to show them: `method`, `title`, `description` and `fields` (what else to send). Send the chosen `method` to `POST /wallet/topup` or `POST /trip-payments`. Skip a `method` your app doesn't know. An empty list means payments are off for now; paying from the wallet still works. A method that was switched off meanwhile answers `409` `This way of paying isn't available right now`: load the list again.
+- `GET /payment-options` returns `items`, in the order to show them: `method`, `title`, `description` and `fields` (what else to send). Send the chosen `method` to `POST /wallet/topup` or `POST /trip-payments`. Skip a `method` your app doesn't know. With `prompt` there is no page to open: also send `paymentMethodId`, a saved mobile money number (`POST /payment-methods`) that is the number they sign in with or one staff verified, tell the payer to approve the request on their phone, and call the verify route every few seconds. An empty list means payments are off for now; paying from the wallet still works. A method that was switched off meanwhile answers `409` `This way of paying isn't available right now`: load the list again.
+- When you show the gateway's page inside the app, close it once it reaches an address ending in `/payments/return`, then call the verify route. Reaching it doesn't mean they paid.
 - `GET /banks` returns `items` (`code`, `name`), the banks money can be sent to. Send the chosen `code` as `bankCode` to `POST /payment-methods`; any other code answers `400`. `bankName` is no longer needed.
 
 #### Pay for a Trip by Mobile Money
@@ -917,7 +918,7 @@ Returns `status` and `trips` (`id` and current `status` of each):
 
 **Refunds go to the wallet.** If the driver declines, never answers or cancels, or the rider cancels, the money is in `availableBalance`. The same happens when a trip can't go ahead by the time it's paid (its status is then `cancelled` or `expired`). A rider who doesn't show up gets no refund.
 
-Errors: `403` `Only riders can pay for trips`, `409` `Some of these trips are no longer waiting for payment`, `423` (frozen wallet), `502` (Paystack couldn't start the payment).
+Errors: `403` `Only riders can pay for trips`, `409` `Some of these trips are no longer waiting for payment`, `423` (frozen wallet), `502` (the gateway couldn't start the payment). For `prompt` also `400` without `paymentMethodId`, `404` when it isn't theirs, and `409` when the request can't go to that number.
 
 ### 3. List My Trips
 

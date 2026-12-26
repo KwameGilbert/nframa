@@ -31,3 +31,18 @@ registry.registerPath({
     401: unauthorized,
   },
 });
+
+registry.registerPath({
+  method: "get",
+  path: "/payments/return",
+  tags: ["System - Payments"],
+  summary: "Page a payer lands on after a gateway's page (opened by a browser, not called by apps)",
+  description:
+    "A small web page saying they can go back to Nframa. Shown whether or not they paid: the result comes from the verify routes. An app showing the gateway's page can close it when it reaches this address.",
+  responses: {
+    200: {
+      description: "The page",
+      content: { "text/html": { schema: { type: "string" } } },
+    },
+  },
+});

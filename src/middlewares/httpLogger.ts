@@ -21,7 +21,7 @@ function blank(body: unknown, keys: string[]) {
   return copy;
 }
 
-// Payment webhooks carry the payer's email, phone and card details: log only which event it was. A boarding
+// Payment webhooks carry the payer's email, phone and card details: log only which event it was (Hubtel: its result code). A boarding
 // scan carries the rider's boarding code, which is theirs alone. A trip report carries one person's account of
 // another. A saved payment method carries a full phone or account number. A push token or web-push subscription
 // lets whoever holds it push to that device, a refresh token is a live session, and a Google/Apple ID token
@@ -40,8 +40,8 @@ export function loggableBody(req: Pick<Request, "originalUrl" | "method" | "body
     return blank(req.body, ["refreshToken"]);
   }
   if (req.originalUrl.startsWith("/webhooks/")) {
-    const event = (req.body as { event?: unknown } | undefined)?.event;
-    return { event, details: "[REDACTED]" };
+    const { event, ResponseCode } = (req.body ?? {}) as { event?: unknown; ResponseCode?: unknown };
+    return { event: event ?? ResponseCode, details: "[REDACTED]" };
   }
   if (req.originalUrl.startsWith("/payment-methods") && req.method === "POST") {
     const { phoneNumber, accountNumber, ...rest } = (req.body ?? {}) as Record<string, unknown>;
