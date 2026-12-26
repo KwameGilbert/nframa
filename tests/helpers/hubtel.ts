@@ -28,6 +28,14 @@ const payments = new Map<
 const payouts = new Map<string, Money & { status: string }>();
 const checks = new Map<string, number>(); // how often a reference was asked about
 const down = new Set<string>(); // references whose check fails
+const names = new Map<string, string | null | "fails">(); // who a phone or account number is registered to
+const NO_BALANCES = {
+  collected: 0 as number | undefined,
+  forWithdrawals: 0 as number | undefined,
+  move: "done" as HubtelPlan,
+};
+let account = { ...NO_BALANCES };
+const moves: Omit<Money, "calls">[] = [];
 
 const HOSTS =
   /^https:\/\/(?:developers\.hubtel\.com\/sandbox\/v1\/(\w[\w-]*)|(\w[\w-]*)\.hubtel\.com)(\/.*)$/;
@@ -131,6 +139,21 @@ export function answerHubtel(url: string, init?: RequestInit): Response {
     );
   }
 
+  if (service === "rnv") return answerName(new URL(url));
+
+  if (service === "trnf") {
+    if (request.body.ClientReference) {
+      moves.push(request);
+      return act(account.move, { amount: body.Amount, charges: 0 }, () => undefined);
+    }
+    const amount = {
+      "/api/inter-transfers/collection-1": account.collected,
+      "/api/inter-transfers/prepaid/disbursement-1": account.forWithdrawals,
+    }[path!];
+    if (amount === undefined) return json(500, {});
+    return json(200, { responseCode: "0000", message: "Successful", data: { amount } });
+  }
+
   const reference = new URL(url).searchParams.get("clientReference")!;
   checks.set(reference, (checks.get(reference) ?? 0) + 1);
   if (down.has(reference)) return json(500, {});
@@ -156,6 +179,29 @@ export function answerHubtel(url: string, init?: RequestInit): Response {
   return json(404, { message: `No such address: ${url}` });
 }
 
+// Unless a test says otherwise nobody is registered, so accounts wait for staff.
+function answerName({ pathname, searchParams }: URL): Response {
+  const base = "/v2/merchantaccount/merchants/collection-1";
+  const bank = new RegExp(`${base}/bank/verify/300304/(\\w+)$`).exec(pathname)?.[1];
+  const phone = pathname.endsWith(`${base}/mobilemoney/verify`)
+    ? searchParams.get("customerMsisdn")
+    : null;
+  if (!bank && (!phone || searchParams.get("channel") !== "mtn-gh")) return json(404, {});
+
+  const name = names.get((bank ?? phone)!) ?? null;
+  if (name === "fails") return json(503, {});
+  if (bank) {
+    return name
+      ? json(200, { responseCode: "0000", message: "Success", data: { name } })
+      : json(424, { responseCode: "2001", message: "Could not verify", data: null });
+  }
+  return json(200, {
+    message: "Success",
+    responseCode: "0000",
+    data: { isRegistered: !!name, name: name ?? "", status: "active", profile: "" },
+  });
+}
+
 // A top-up of this much can't be started.
 export const FAILING_AMOUNT = 13.13;
 
@@ -163,6 +209,18 @@ export const FAILING_AMOUNT = 13.13;
 export function planHubtel(account: string, plan: HubtelPlan) {
   plans.set(account, plan);
 }
+
+// Who this phone (233541234567) or GCB account number is registered to. "fails": Hubtel can't be asked.
+export function registerName(accountNumber: string, name: string | "fails") {
+  names.set(accountNumber, name);
+}
+
+// The balances of our own two accounts, undefined when one can't be read, and how moving money between them goes.
+export function setHubtelAccount(change: Partial<typeof account>) {
+  account = { ...NO_BALANCES, ...change };
+}
+
+export const hubtelMoves = () => moves;
 
 export const hubtelPayment = (reference: string) => payments.get(reference);
 export const hubtelPayout = (reference: string) => payouts.get(reference);

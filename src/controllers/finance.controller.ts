@@ -7,13 +7,16 @@ import {
   listFinanceWallets as findWallets,
   walletExists,
 } from "../services/finance.service.js";
+import { logActivity } from "../services/activityLog.service.js";
+import { gatewayBalances, moveGatewayMoney } from "../services/gatewayBalance.service.js";
 import { AppError } from "../utils/AppError.js";
-import { sendSuccess } from "../utils/response.js";
+import { sendCreated, sendSuccess } from "../utils/response.js";
 import type {
   ListFinancePayoutsQuery,
   ListFinanceTransactionsQuery,
   ListFinanceWalletsQuery,
   ListWalletTransactionsQuery,
+  MoveGatewayMoneyInput,
 } from "../schemas/finance.schema.js";
 
 export async function getFinanceOverview(_req: Request, res: Response) {
@@ -55,4 +58,32 @@ export async function listWalletTransactions(req: Request, res: Response) {
 export async function listFinancePayouts(req: Request, res: Response) {
   const query = req.validated.query as ListFinancePayoutsQuery;
   sendSuccess(res, "Payouts retrieved successfully", await findPayouts(query));
+}
+
+export async function getGatewayBalances(_req: Request, res: Response) {
+  sendSuccess(res, "Gateway balances retrieved successfully", await gatewayBalances());
+}
+
+export async function moveMoneyForWithdrawals(req: Request, res: Response) {
+  const { amount } = req.validated.body as MoveGatewayMoneyInput;
+  const { label, unclear, ...transfer } = await moveGatewayMoney(amount);
+
+  // Recorded even without a clear answer: the money may have moved.
+  logActivity(req, {
+    module: "payouts",
+    targetType: "gatewayTransfer",
+    action: "finance.move_gateway_money",
+    description: `Moved GHS ${amount.toFixed(2)} at ${label} to pay withdrawals from (${transfer.status})`,
+    targetId: transfer.reference,
+    after: transfer,
+  });
+  if (unclear) {
+    throw Object.assign(
+      AppError.badGateway(
+        `${label} gave no clear answer. Look at both balances before trying again: the money may have moved`,
+      ),
+      { cause: unclear },
+    );
+  }
+  sendCreated(res, "Money moved successfully", transfer);
 }

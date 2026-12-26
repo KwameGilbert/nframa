@@ -93,10 +93,16 @@ export const supportBrowseLimit = limitBy(byUser, 300);
 export const supportTicketLimit = limitBy(byUser, 10);
 // Per account. Chat messages (which can carry files), resolving and rating: well above a busy conversation.
 export const supportMessageLimit = limitBy(byUser, 120);
-// Per IP, checked before the token is. Generous for the same reason as authIpLimit: many users can share one IP.
+// Per IP, checked before the token is, on routes that move money or call the gateway. Generous for the same reason as
+// authIpLimit: many users can share one IP.
 export const payoutIpLimit = limitBy(byIp, 1000);
 // Per IP, checked before the token is, like payoutIpLimit. The ways to pay and the bank list: a flood guard.
 export const paymentListIpLimit = limitBy(byIp, 1000);
+// Per account. Each saved account is looked up at the gateway: well above realistic use. A verified answer
+// confirms the name on the person's profile, so this also slows down guessing who owns a number.
+export const paymentMethodSaveLimit = limitBy(byUser, 20);
+// Per account. Staff reading the balances at the gateway, or moving money between them: each one calls it.
+export const gatewayBalanceLimit = limitBy(byUser, 60);
 // Per account. Requesting or cancelling a payout touches the wallet/ledger: a tight guard above realistic use.
 export const payoutLimit = limitBy(byUser, 20);
 // Per account. Reading withdrawals (the app refreshes them while one is being sent) and staff deciding on payouts.

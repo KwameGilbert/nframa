@@ -1,3 +1,4 @@
+import type { Knex } from "knex";
 import { randomUUID } from "node:crypto";
 import db from "../database/knex.js";
 import { AppError } from "../utils/AppError.js";
@@ -20,6 +21,10 @@ export interface PaymentMethod {
   isVerified: boolean;
   verificationStatus: VerificationStatus;
   verificationCompletedAt: Date | null;
+  // Who the gateway says the account belongs to. Staff only, never shown to the person who saved it.
+  registeredName: string | null;
+  // Verified because that name matches theirs, not by staff.
+  verifiedByName: boolean;
   isActive: boolean;
   isPrimary: boolean;
   createdAt: Date;
@@ -113,10 +118,16 @@ class PaymentMethodModel extends BaseModel<PaymentMethod> {
     return row && this.sanitize(row);
   }
 
-  // One primary per person (the unique index decides if two requests race).
+  // One change of primary at a time per person, or two at once could both pick one and the unique index refuse the
+  // second.
+  private lockOwner(trx: Knex.Transaction, userId: string | Knex.QueryBuilder) {
+    return trx("users").where("id", userId).forNoKeyUpdate().first("id");
+  }
+
   async setPrimary(id: string, userId: string): Promise<PaymentMethod | undefined> {
     try {
       return await db.transaction(async (trx) => {
+        await this.lockOwner(trx, userId);
         await trx(this.tableName).where({ userId, isPrimary: true }).update({ isPrimary: false });
         const [row] = await trx(this.tableName)
           .where({ id, userId, isActive: true })
@@ -129,20 +140,38 @@ class PaymentMethodModel extends BaseModel<PaymentMethod> {
     }
   }
 
+  async setRegisteredName(id: string, registeredName: string): Promise<PaymentMethod | undefined> {
+    const [row] = await this.table.where({ id }).update({ registeredName }).returning("*");
+    return row && this.sanitize(row);
+  }
+
   // Only a verified method can be primary: losing verification drops it, and the first one to be verified
-  // becomes primary if the person has none.
+  // becomes primary if the person has none. byName never overrules staff: it only applies while the method waits for
+  // them, and not if they rejected the same account before (see deactivate).
   async setVerification(
     id: string,
     status: VerificationStatus,
+    { byName = false } = {},
   ): Promise<PaymentMethod | undefined> {
     try {
       return await db.transaction(async (trx) => {
         const verified = status === "verified";
+        await this.lockOwner(trx, trx(this.tableName).where({ id }).select("userId"));
         const [row] = await trx(this.tableName)
           .where({ id, isActive: true })
+          .modify((query) => {
+            if (!byName) return;
+            query.where({ verificationStatus: "pending" }).whereNotExists(
+              trx(`${this.tableName} as rejected`)
+                .where({ "rejected.verificationStatus": "failed", "rejected.isActive": false })
+                .whereRaw("?? = ??", ["rejected.userId", `${this.tableName}.userId`])
+                .whereRaw("?? = ??", ["rejected.identifier", `${this.tableName}.identifier`]),
+            );
+          })
           .update({
             verificationStatus: status,
             isVerified: verified,
+            verifiedByName: verified && byName,
             verificationCompletedAt: verified ? new Date() : null,
             ...(verified ? {} : { isPrimary: false }),
             updatedAt: new Date(),
@@ -166,7 +195,7 @@ class PaymentMethodModel extends BaseModel<PaymentMethod> {
     }
   }
 
-  // Soft delete: the row stays for the audit trail. A payout method built on it goes with it.
+  // Soft delete: the row stays, so that an account staff rejected isn't verified by its name when saved again. A payout method built on it goes with it.
   async deactivate(id: string): Promise<PaymentMethod | undefined> {
     return db.transaction(async (trx) => {
       const removed: { driverUserId: string }[] = await trx("payoutMethods")

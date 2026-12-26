@@ -3,6 +3,7 @@ import { BANKS, findBank, type Bank } from "../config/banks.js";
 import type { PaymentWay, PayingInput } from "../schemas/payment.schema.js";
 import { paymentMethodModel } from "../models/paymentMethod.model.js";
 import type { User } from "../models/user.model.js";
+import { createLogger } from "../config/logger.js";
 import { AppError } from "../utils/AppError.js";
 import { isGhanaNumber, isOwnNumber } from "../utils/paymentDetails.js";
 import { hubtelProvider } from "./hubtel.service.js";
@@ -74,6 +75,16 @@ export interface TransferCheck {
   reason?: string;
 }
 
+// A person's account, as saved on their payment method.
+export type AccountToLookUp = Pick<StartTransferInput["recipient"], "type" | "details">;
+
+// For a gateway that keeps the money coming in apart from the money going out.
+export interface GatewayBalances {
+  collectedPesewas: number;
+  // What withdrawals are paid from, fees included.
+  forWithdrawalsPesewas: number;
+}
+
 export interface PaymentWebhook {
   rawBody?: Buffer;
   headers: IncomingHttpHeaders;
@@ -96,10 +107,18 @@ export interface PaymentProvider {
   // Sends money out. Answers failed only when it's certain nothing was sent; throws when it can't tell.
   startTransfer(input: StartTransferInput): Promise<TransferCheck>;
   checkTransfer(reference: string): Promise<TransferCheck>;
+  // Below: only gateways that can.
+  // The name an account is registered to; null when the gateway doesn't know.
+  lookUpName?(account: AccountToLookUp): Promise<string | null>;
+  getBalances?(): Promise<GatewayBalances>;
+  // Moves collected money to where withdrawals are paid from. Answers like startTransfer.
+  moveToWithdrawals?(input: { reference: string; amountPesewas: number }): Promise<TransferCheck>;
   // Refuses a forged call (401) or a malformed one (400), then returns our reference for the payment or transfer to
   // check, or undefined for an event that doesn't matter. The event's own status and amount are never trusted.
   readWebhook(webhook: PaymentWebhook): string | undefined;
 }
+
+const logger = createLogger("app");
 
 // A Map, not an object: names also come from the webhook URL, where "constructor" must not match anything.
 const providers = new Map<string, PaymentProvider>([
@@ -154,8 +173,10 @@ export async function phoneToPrompt(
   if (saved.type !== "mobile_money" || !isGhanaNumber(saved.metadata.phoneNumber)) {
     throw AppError.conflict("Only a Ghana mobile money number can be asked to pay");
   }
+  // A matching name isn't enough here: people choose their own profile name, and could borrow a stranger's.
   const mayUse =
-    saved.isVerified || (saved.verificationStatus !== "failed" && isOwnNumber(saved, user));
+    (saved.isVerified && !saved.verifiedByName) ||
+    (saved.verificationStatus !== "failed" && isOwnNumber(saved, user));
   if (!mayUse) {
     throw AppError.conflict("Our team has to verify this number before you can pay with it");
   }
@@ -180,4 +201,15 @@ export function payableBanks(): Bank[] {
 
 export function canPayBank(details: Record<string, unknown>): boolean {
   return !!findBank(details)?.codes[activeName()];
+}
+
+// Who an account is registered to, as far as the gateway in use can say. Never throws: without an answer staff decide,
+// as they do on a gateway that can't look names up.
+export async function registeredNameOf(account: AccountToLookUp): Promise<string | null> {
+  try {
+    return (await activePaymentProvider().provider.lookUpName?.(account)) ?? null;
+  } catch (err) {
+    logger.warn({ err }, "Couldn't look up an account's registered name");
+    return null;
+  }
 }
