@@ -37,6 +37,7 @@ interface TransferBody {
   reference: string;
 }
 const plans = new Map<string, TransferPlan>(); // by account number
+const recipientBanks = new Map<string, string>(); // by account number
 const transfers = new Map<string, TransferBody & { status: string; calls: number }>();
 
 function answer(status: number, message: string, data?: object) {
@@ -52,6 +53,7 @@ function answerTransfer(url: string, init?: RequestInit): Response {
 
   const body = JSON.parse(String(init?.body));
   if (url.endsWith("/transferrecipient")) {
+    recipientBanks.set(body.account_number, body.bank_code);
     return plans.get(body.account_number) === "badAccount"
       ? answer(400, "Account number is invalid")
       : answer(200, "Recipient created", { recipient_code: `RCP_${body.account_number}` });
@@ -127,6 +129,11 @@ export function failPaystackCheckFor(reference: string, fails: boolean) {
 // How transfers to this account number (as Paystack sees it: 0541234567) will go.
 export function planTransfer(accountNumber: string, plan: TransferPlan) {
   plans.set(accountNumber, plan);
+}
+
+// The bank code Paystack was given for this account.
+export function paystackBankOf(accountNumber: string) {
+  return recipientBanks.get(accountNumber);
 }
 
 // What Paystack got for this transfer, how it stands, and how often it was asked for.

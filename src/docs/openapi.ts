@@ -13,6 +13,7 @@ import "./fare.docs.js";
 import "./finance.docs.js";
 import "./notification.docs.js";
 import "./overview.docs.js";
+import "./payment.docs.js";
 import "./paymentMethod.docs.js";
 import "./payout.docs.js";
 import "./withdrawal.docs.js";

@@ -1,3 +1,4 @@
+import { findBank } from "../config/banks.js";
 import { constants } from "../config/constants/index.js";
 import { createLogger } from "../config/logger.js";
 import type { PaymentMethod } from "../models/paymentMethod.model.js";
@@ -18,6 +19,7 @@ import { sendPayoutEmail } from "./email.service.js";
 import { notifyPayoutResult } from "./notificationEvents.service.js";
 import {
   activePaymentProvider,
+  canPayBank,
   findPaymentProvider,
   type TransferCheck,
 } from "./payment.service.js";
@@ -77,17 +79,27 @@ export function isOwnNumber(method: PaymentMethod, user: User): boolean {
   );
 }
 
-// A gateway can only pay Ghana numbers.
-export function isPayable({ type, metadata }: Pick<PaymentMethod, "type" | "metadata">): boolean {
-  if (type === "card") return false;
-  return type === "bank_account" || /^\+233\d{9}$/.test(String(metadata.phoneNumber));
+// Why the gateway in use can't send money to this account; undefined when it can.
+export function whyNotPayable({
+  type,
+  metadata,
+}: Pick<PaymentMethod, "type" | "metadata">): string | undefined {
+  if (type === "card") return "Money can't be sent to a card";
+  if (type === "bank_account") {
+    if (!findBank(metadata)) {
+      return "We don't know this account's bank. Remove it and save it again";
+    }
+    return canPayBank(metadata) ? undefined : "Money can't be sent to this bank right now";
+  }
+  return /^\+233\d{9}$/.test(String(metadata.phoneNumber))
+    ? undefined
+    : "Money can only be sent to a Ghana mobile money number";
 }
 
 function destinationOf(method: PaymentMethod, user: User): PayoutDestination {
   if (method.type === "card") throw new Error(`Payment method ${method.id} is a card`);
-  if (!isPayable(method)) {
-    throw AppError.conflict("Money can only be sent to a Ghana mobile money number");
-  }
+  const refusal = whyNotPayable(method);
+  if (refusal) throw AppError.conflict(refusal);
   return {
     type: method.type,
     displayName: method.displayName,

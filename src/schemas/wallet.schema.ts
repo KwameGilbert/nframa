@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PAYMENT_WAYS, paymentWaySchema } from "./payment.schema.js";
 
 export const TRANSACTION_TYPES = [
   "topup",
@@ -45,6 +46,7 @@ export const topUpSchema = z.object({
         "GHS to add, at most 2 decimal places, within the wallet.minTopUp and wallet.maxTopUp settings",
       example: 50,
     }),
+  method: paymentWaySchema,
 });
 
 export type TopUpInput = z.infer<typeof topUpSchema>;
@@ -183,8 +185,10 @@ export const transactionListResponseSchema = z.object({
 
 export const topUpResponseSchema = z.object({
   reference: z.string().meta({ example: "nf3f9a1c0b7d2e4a6f8b1c2d3e" }),
-  authorizationUrl: z.url().meta({
-    description: "The payment gateway's checkout page to open for the rider",
+  method: z.enum(PAYMENT_WAYS).meta({ description: "How it's being paid", example: "page" }),
+  authorizationUrl: z.url().nullable().meta({
+    description:
+      "The payment gateway's checkout page to open for the rider; null for a prompt, which they approve on their phone",
     example: "https://checkout.paystack.com/0peioxfhpn",
   }),
   accessCode: z.string().nullable().meta({
