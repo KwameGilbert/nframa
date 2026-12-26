@@ -45,6 +45,8 @@ function limitBy(key: KeyFn, limit: number, { failuresOnly = false } = {}) {
 // users behind one IP (CGNAT); the per-account limits below are what actually stop code/password guessing.
 export const authIpLimit = limitBy(byIp, 100);
 export const refreshIpLimit = limitBy(byIp, 300);
+// Every check runs a query. Probes and monitors ask about once a minute or less, so only a flood reaches this.
+export const healthIpLimit = limitBy(byIp, 1000);
 
 // Only failed attempts count, so normal use never hits these.
 export const loginLimit = limitBy(byIdentifier, 10, { failuresOnly: true });
