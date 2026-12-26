@@ -6,6 +6,7 @@ export type HubtelPlan =
   | "done" // finished at once
   | "accepted" // 0001: the result comes later
   | "refused"
+  | "blocked" // 403: this server's address isn't approved
   | "serverError"
   | "unclear" // code 5000
   | "duplicate" // it already has this reference
@@ -20,7 +21,10 @@ interface Money {
 }
 
 const plans = new Map<string, HubtelPlan>(); // by phone or account number
-const payments = new Map<string, Money & { status: string; amount: number; currency: null }>();
+const payments = new Map<
+  string,
+  Money & { status: string; amount: number | undefined; currency: null }
+>();
 const payouts = new Map<string, Money & { status: string }>();
 const checks = new Map<string, number>(); // how often a reference was asked about
 const down = new Set<string>(); // references whose check fails
@@ -42,6 +46,8 @@ function act(
   switch (plan) {
     case "refused":
       return json(200, { ResponseCode: "4075", Message: "Insufficient balance", Data: data });
+    case "blocked":
+      return new Response("Forbidden", { status: 403 });
     case "serverError":
       return json(503, { Message: "Unavailable" });
     case "unclear":
@@ -165,7 +171,7 @@ export const hubtelChecks = (reference: string) => checks.get(reference) ?? 0;
 // What Hubtel will say about this payment from now on.
 export function setHubtelPayment(
   reference: string,
-  change: { status?: "Paid" | "Unpaid" | "Refunded"; amount?: number },
+  change: { status?: "Paid" | "Unpaid" | "Refunded"; amount?: number | undefined },
 ) {
   Object.assign(payments.get(reference)!, change);
 }

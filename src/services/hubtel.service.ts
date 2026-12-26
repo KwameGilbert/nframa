@@ -81,6 +81,8 @@ const describe = ({ httpStatus, code, message }: Answer<unknown>) =>
 
 // Whether Hubtel said no for certain. "This reference already exists" isn't a no: it has the first one.
 function isRefused({ httpStatus, code, message }: Answer<unknown>): boolean {
+  // Our keys or this server's address aren't accepted, with or without a code: nothing got in.
+  if (httpStatus === 401 || httpStatus === 403) return true;
   return (
     httpStatus < 500 &&
     HUBTEL.REFUSED_CODES.includes(code ?? "") &&
@@ -179,12 +181,16 @@ async function checkPayment(reference: string): Promise<PaymentCheck> {
     HUBTEL.SERVICES.PAYMENT_STATUS,
     `/transactions/${settings().collectionAccount}/status?${byReference(reference)}`,
   );
-  const { status, amount = 0, currencyCode } = answer.data ?? {};
+  const { status, amount, currencyCode } = answer.data ?? {};
   const result = {
-    amountPesewas: Math.round(amount * 100),
+    amountPesewas: Math.round((amount ?? 0) * 100),
     currency: currencyCode || constants.payments.CURRENCY,
   };
   if (answer.code === HUBTEL.DONE_CODE) {
+    // Without a readable amount it would count as the wrong one, which fails a payment for good.
+    if (status === "Paid" && typeof amount !== "number") {
+      throw new Error(`Hubtel says ${reference} is paid without saying how much`);
+    }
     if (status === "Paid") return { ...result, status: "success" };
     if (status === "Refunded") return { ...result, status: "reversed" };
     // Unpaid is waiting, refused and expired alike, so it never fails a payment.
@@ -247,9 +253,10 @@ async function checkTransfer(reference: string): Promise<TransferCheck> {
     if (status === "failed") {
       return { status: "failed", reason: "Hubtel reported the withdrawal as failed" };
     }
-    // Hubtel documents only "success": anything else waits for a person rather than returning money on a guess.
-    logger.info({ reference, status }, "Hubtel withdrawal isn't finished");
-    return { status: "pending" };
+    if (status === "pending" || status === "processing") return { status: "pending" };
+    // Hubtel documents only "success". A word we don't know waits for staff rather than returning money on a guess.
+    logger.warn({ reference, status }, "Hubtel withdrawal has an unknown status");
+    return { status: "unknown" };
   }
   // Not proof that it was never sent, so it's not notFound: staff decide.
   if (isUnknownReference(answer)) return { status: "unknown" };

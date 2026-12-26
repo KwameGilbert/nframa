@@ -247,9 +247,9 @@ describe("paying by a prompt", () => {
     },
   );
 
-  it("fails when Hubtel refuses to send it", async () => {
+  it.each(["refused", "blocked"] as const)("fails when Hubtel won't send it (%s)", async (plan) => {
     const rider = await bookingRider(0);
-    planHubtel(`233${rider.phoneNumber}`, "refused");
+    planHubtel(`233${rider.phoneNumber}`, plan);
     expectStatus(await askToPay(rider, { paymentMethodId: await saveOwnNumber(rider) }), 502);
     const rows = await db("transactions").where({ userId: rider.userId });
     expect(rows).toMatchObject([{ status: "failed" }]);
@@ -282,6 +282,17 @@ describe("POST /webhooks/hubtel", () => {
     const { reference } = await topUp(rider, 10);
     await callback(hubtelCallback(reference));
     await callback(hubtelCallback(reference, "2001"));
+    expect(await balanceOf(rider)).toBe(10);
+  });
+
+  it("a payment with no amount stays open until Hubtel says how much", async () => {
+    const rider = await bookingRider(0);
+    const { reference } = await topUp(rider, 10);
+    setHubtelPayment(reference, { amount: undefined });
+    expectStatus(await callback(hubtelCallback(reference)), 502);
+    expect((await payment(reference)).status).toBe("pending");
+    setHubtelPayment(reference, { amount: 10 });
+    await callback(hubtelCallback(reference));
     expect(await balanceOf(rider)).toBe(10);
   });
 
@@ -369,6 +380,21 @@ describe("a withdrawal Hubtel can't answer for", () => {
       failureReason: `Marked as not sent by staff: ${reason}`,
     });
     expectStatus(await decide(payout.id, "check"), 409);
+  });
+
+  it("a status we don't know is left to them", async () => {
+    const { rider, payout } = await lost("accepted");
+    setHubtelPayout(payout.providerReference!, "reversed");
+    expect((await checkPayout(await age(payout, 25))).payout.status).toBe("approved");
+    expectStatus(await decide(payout.id, "mark-not-sent", { reason }), 200);
+    expect(await balanceOf(rider)).toBe(50);
+  });
+
+  it("isn't opened when Hubtel doesn't accept this server", async () => {
+    const rider = await bookingRider(50);
+    planHubtel(`233${rider.phoneNumber}`, "blocked");
+    expect((await withdraw(rider, 20, await saveOwnNumber(rider))).status).toBe("failed");
+    expect(await balanceOf(rider)).toBe(50);
   });
 
   it("not when it turns out paid, is still being worked on, or can't be asked about", async () => {
