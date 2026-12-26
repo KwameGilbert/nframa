@@ -68,10 +68,19 @@ function isSupportPath(path: string) {
   return path.startsWith("/support") || path.startsWith("/admin/support");
 }
 
+// Commutes and trips without their road (routeLine): long, and Google's terms limit how long it may be kept.
+function withoutRoads(body: unknown): unknown {
+  if (body === undefined) return body;
+  return JSON.parse(
+    JSON.stringify(body, (key, value: unknown) => (key === "routeLine" ? undefined : value)),
+  );
+}
+
 // Trip views carry the rider's boarding code (for the rider alone), and the auth routes that sign in (login,
 // verify, refresh, password change) return a live token pair: keep them out of the logged response. path is the
 // request's URL; without it only the boarding code is blanked.
-export function loggableResponse(body: unknown, path = "") {
+export function loggableResponse(response: unknown, path = "") {
+  const body = /^\/(admin\/)?(trips|commutes)/.test(path) ? withoutRoads(response) : response;
   const data = (body as { data?: unknown } | undefined)?.data;
   if (typeof data !== "object" || data === null) return body;
   if (isSupportPath(path)) return { ...(body as object), data: "[REDACTED]" };

@@ -86,17 +86,24 @@ vi.mock("../src/services/notificationEvents.service.js", async (importActual) =>
   );
 });
 
-// No test calls Google: getGoogleRoute returns a deterministic route (1.3x the straight line, 10 m/s) and the
+// No test calls Google: getGoogleRoute returns a deterministic route (1.3x the straight line, 10 m/s, along the road
+// tests/helpers/roads.ts has for its start, if any) and the
 // key is forced on, so every test takes the Google path whatever a developer's env file says. Tests of the
 // fallback unset the key themselves.
 process.env.GOOGLE_MAPS_API_KEY = "test-google-key";
 vi.mock("../src/services/google.service.js", async () => {
-  const { haversineMeters } = await import("../src/services/geo.js");
+  const { encodeLine, haversineMeters } = await import("../src/services/geo.js");
+  const { roadKey, roads } = await import("./helpers/roads.js");
   return {
     getGoogleRoute: vi.fn(
       async (origin: { lat: number; lng: number }, destination: { lat: number; lng: number }) => {
         const distanceMeters = Math.round(haversineMeters(origin, destination) * 1.3);
-        return { distanceMeters, durationSeconds: Math.round(distanceMeters / 10) };
+        const road = roads.get(roadKey(origin));
+        return {
+          distanceMeters,
+          durationSeconds: Math.round(distanceMeters / 10),
+          line: road ? encodeLine(road) : null,
+        };
       },
     ),
   };

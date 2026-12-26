@@ -854,13 +854,13 @@ describe("PATCH /admin/reports/:id", () => {
     expect(mail.html).toContain("without further action");
   });
 
-  it("emails an urgent reporter a confirmation that points to 112 and SOS", async () => {
+  it("emails an urgent reporter a confirmation that points to 112, not SOS (which is off)", async () => {
     const { trip } = await reportAboutOwnRider();
     await report(driver, trip.id, { category: "threatOrIntimidation", description: text });
 
     const mail = await waitForMail(driverEmail, "We received your report", "call 112");
 
-    expect(mail.html).toContain("SOS");
+    expect(mail.html).not.toContain("SOS");
   });
 
   it("keeps notes and the message unless new ones are given", async () => {

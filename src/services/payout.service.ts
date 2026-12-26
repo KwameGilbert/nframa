@@ -1,3 +1,4 @@
+import { constants } from "../config/constants/index.js";
 import { createLogger } from "../config/logger.js";
 import type { PaymentMethod } from "../models/paymentMethod.model.js";
 import {
@@ -12,7 +13,7 @@ import type { User } from "../models/user.model.js";
 import { AppError } from "../utils/AppError.js";
 import { newReference } from "../utils/code.js";
 import { maskedDetails } from "../utils/paymentDetails.js";
-import { CURRENCY, roundMoney, toPesewas } from "../utils/money.js";
+import { roundMoney, toPesewas } from "../utils/money.js";
 import { sendPayoutEmail } from "./email.service.js";
 import { notifyPayoutResult } from "./notificationEvents.service.js";
 import {
@@ -23,10 +24,6 @@ import {
 
 const logger = createLogger("app");
 
-// Sending takes seconds; anything older without a result is looked up by the sweep.
-const RECHECK_AFTER_MS = 5 * 60_000;
-// A gateway may not know a transfer yet just after we started it. Still unknown a day later, it was never started.
-const NEVER_STARTED_AFTER_MS = 24 * 3_600_000;
 const FAILED_NOTE = "The payment couldn't be completed, so the money is back in your wallet.";
 
 export interface PayoutOutcome {
@@ -152,11 +149,15 @@ export async function requestPayout({
   const destination = destinationOf(method, user);
   const terms = await getWithdrawalTerms();
   if (amount < terms.minimumAmount) {
-    throw AppError.badRequest(`Amount must be at least ${CURRENCY} ${terms.minimumAmount}`);
+    throw AppError.badRequest(
+      `Amount must be at least ${constants.payments.CURRENCY} ${terms.minimumAmount}`,
+    );
   }
   const fee = withdrawalFee(destination.type, terms);
   if (amount <= fee) {
-    throw AppError.badRequest(`Amount must be more than the ${CURRENCY} ${fee} fee`);
+    throw AppError.badRequest(
+      `Amount must be more than the ${constants.payments.CURRENCY} ${fee} fee`,
+    );
   }
 
   const limit = terms.automaticLimit;
@@ -219,7 +220,7 @@ async function settle(payout: Payout, check: TransferCheck): Promise<PayoutOutco
   const neverStarted =
     check.status === "notFound" &&
     payout.status === "approved" &&
-    Date.now() - payout.decidedAt!.getTime() > NEVER_STARTED_AFTER_MS;
+    Date.now() - payout.decidedAt!.getTime() > constants.payments.PAYOUT_NEVER_STARTED_AFTER_MS;
 
   if (check.status !== "success" && check.status !== "failed" && !neverStarted) {
     return { payout, changed: false };
@@ -252,7 +253,9 @@ function announce(payout: Payout): void {
 
 // Finds out what became of payouts whose webhook never came. One failing check doesn't stop the rest.
 export async function recheckPayouts(): Promise<void> {
-  for (const payout of await payoutModel.listUnsettled(new Date(Date.now() - RECHECK_AFTER_MS))) {
+  for (const payout of await payoutModel.listUnsettled(
+    new Date(Date.now() - constants.payments.PAYOUT_RECHECK_AFTER_MS),
+  )) {
     try {
       await checkPayout(payout);
     } catch (err) {

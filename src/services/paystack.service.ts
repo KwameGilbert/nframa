@@ -1,8 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { constants } from "../config/constants/index.js";
 import { createLogger } from "../config/logger.js";
 import { paystackEventSchema } from "../schemas/wallet.schema.js";
 import { AppError } from "../utils/AppError.js";
-import { CURRENCY } from "../utils/money.js";
 import type {
   PaymentCheck,
   PaymentProvider,
@@ -12,9 +12,6 @@ import type {
   StartTransferInput,
   TransferCheck,
 } from "./payment.service.js";
-
-const BASE_URL = "https://api.paystack.co";
-const TIMEOUT_MS = 10_000;
 
 const logger = createLogger("app");
 
@@ -44,10 +41,10 @@ function secretKey(): string {
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${BASE_URL}${path}`, {
+  const res = await fetch(`${constants.providers.PAYSTACK.BASE_URL}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${secretKey()}`, "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(constants.providers.PAYSTACK.TIMEOUT_MS),
   });
   const body = (await res.json().catch(() => null)) as PaystackResponse<T> | null;
   if (!res.ok || !body?.status || !body.data) {
@@ -72,7 +69,7 @@ async function startPayment(input: StartPaymentInput): Promise<StartedPayment> {
       body: JSON.stringify({
         email: payerEmail(input.payer),
         amount: input.amountPesewas,
-        currency: CURRENCY,
+        currency: constants.payments.CURRENCY,
         reference: input.reference,
         callback_url: process.env.PAYSTACK_CALLBACK_URL || undefined,
         metadata: input.metadata,
@@ -100,8 +97,6 @@ async function checkPayment(reference: string): Promise<PaymentCheck> {
   };
 }
 
-const NETWORK_CODES: Record<string, string> = { mtn: "MTN", vodafone: "VOD", airteltigo: "ATL" };
-
 // Paystack takes Ghana numbers in local form (0541234567) and calls Ghana's bank accounts "ghipss".
 function recipientBody({ type, name, details }: StartTransferInput["recipient"]) {
   const account =
@@ -109,10 +104,10 @@ function recipientBody({ type, name, details }: StartTransferInput["recipient"])
       ? {
           type,
           account_number: String(details.phoneNumber).replace(/^\+233/, "0"),
-          bank_code: NETWORK_CODES[String(details.network)],
+          bank_code: constants.providers.PAYSTACK_NETWORK_CODES[String(details.network)],
         }
       : { type: "ghipss", account_number: details.accountNumber, bank_code: details.bankCode };
-  return { ...account, name, currency: CURRENCY };
+  return { ...account, name, currency: constants.payments.CURRENCY };
 }
 
 // pending, otp, received and anything new are still open.
@@ -159,7 +154,7 @@ async function startTransfer(input: StartTransferInput): Promise<TransferCheck> 
       body: JSON.stringify({
         source: "balance",
         amount: input.amountPesewas,
-        currency: CURRENCY,
+        currency: constants.payments.CURRENCY,
         recipient,
         reference: input.reference,
         reason: input.reason,

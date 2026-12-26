@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { constants } from "../config/constants/index.js";
 import { tripModel } from "../models/trip.model.js";
 import { paidTripIds, transactionModel, type Transaction } from "../models/transaction.model.js";
 import { walletModel } from "../models/wallet.model.js";
@@ -20,7 +21,7 @@ import { logActivity } from "../services/activityLog.service.js";
 import { notifyWallet } from "../services/notificationEvents.service.js";
 import { AppError } from "../utils/AppError.js";
 import { newReference } from "../utils/code.js";
-import { CURRENCY, toPesewas } from "../utils/money.js";
+import { toPesewas } from "../utils/money.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
 import type { ListTransactionsQuery, TopUpInput } from "../schemas/wallet.schema.js";
 
@@ -84,7 +85,7 @@ function logPayoutOutcome(req: Request, before: Payout, { payout, changed }: Pay
     module: "payouts",
     targetType: "payout",
     action: `payout.${payout.status}`,
-    description: `A payout of ${CURRENCY} ${payout.amount.toFixed(2)} ${payout.status === "paid" ? "was sent" : "failed"}`,
+    description: `A payout of ${constants.payments.CURRENCY} ${payout.amount.toFixed(2)} ${payout.status === "paid" ? "was sent" : "failed"}`,
     targetId: payout.id,
     actorId: payout.userId,
     before: staffPayoutView(before),
@@ -124,7 +125,7 @@ export async function getWallet(req: Request, res: Response) {
   ]);
   sendSuccess(res, "Wallet retrieved successfully", {
     ...wallet,
-    currency: CURRENCY,
+    currency: constants.payments.CURRENCY,
     topUp: { minimumAmount: topUp["wallet.minTopUp"], maximumAmount: topUp["wallet.maxTopUp"] },
     withdrawal,
   });
@@ -155,10 +156,14 @@ export async function startTopUp(req: Request, res: Response) {
     throw AppError.serviceUnavailable("Top-up limits are misconfigured");
   }
   if (amount < limits["wallet.minTopUp"]) {
-    throw AppError.badRequest(`Amount must be at least ${CURRENCY} ${limits["wallet.minTopUp"]}`);
+    throw AppError.badRequest(
+      `Amount must be at least ${constants.payments.CURRENCY} ${limits["wallet.minTopUp"]}`,
+    );
   }
   if (amount > limits["wallet.maxTopUp"]) {
-    throw AppError.badRequest(`Amount must be at most ${CURRENCY} ${limits["wallet.maxTopUp"]}`);
+    throw AppError.badRequest(
+      `Amount must be at most ${constants.payments.CURRENCY} ${limits["wallet.maxTopUp"]}`,
+    );
   }
 
   const reference = newReference("nf");

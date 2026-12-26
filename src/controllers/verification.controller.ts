@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { constants } from "../config/constants/index.js";
 import { verificationDocumentModel } from "../models/verificationDocument.model.js";
 import { verificationDocumentHistoryModel } from "../models/verificationDocumentHistory.model.js";
 import { documentTypeModel } from "../models/documentType.model.js";
@@ -157,7 +158,7 @@ export async function uploadVerificationDocument(req: Request, res: Response) {
   );
 
   const expiresAt = docType.hasExpiry
-    ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+    ? new Date(Date.now() + 365 * constants.time.DAY_MS).toISOString()
     : undefined;
 
   let document;

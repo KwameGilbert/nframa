@@ -1,10 +1,10 @@
+import { constants } from "../config/constants/index.js";
 import { createLogger } from "../config/logger.js";
 import { tripModel } from "../models/trip.model.js";
 import { walletModel } from "../models/wallet.model.js";
 import { recheckPayouts } from "./payout.service.js";
 
 const logger = createLogger("app");
-const INTERVAL_MS = 10 * 60_000;
 
 // Moves driver earnings and tips whose hold has ended from pendingBalance into balance.
 async function releaseDue(): Promise<void> {
@@ -42,5 +42,5 @@ export function startEarningsReleaseSweep(): void {
     void recheckSentPayouts();
   };
   run();
-  setInterval(run, INTERVAL_MS);
+  setInterval(run, constants.schedules.EARNINGS_SWEEP_EVERY_MS);
 }

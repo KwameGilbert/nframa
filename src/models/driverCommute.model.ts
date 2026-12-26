@@ -20,20 +20,39 @@ export interface DriverCommute {
   isActive: boolean;
   distanceMeters: number | null;
   durationSeconds: number | null;
+  // The road as an encoded polyline; null until it's known.
+  routeLine: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
-// The driving distance and time between a commute's start and end, saved when it is created or moved.
-export type CommuteRoute = Pick<DriverCommute, "distanceMeters" | "durationSeconds">;
+// The driving route between a commute's start and end, saved when it is created or moved and kept fresh by
+// refreshCommuteRoutes. Clients never see when it was saved or the area it covers.
+export interface CommuteRoute extends Pick<
+  DriverCommute,
+  "distanceMeters" | "durationSeconds" | "routeLine"
+> {
+  routeSavedAt: Date | null;
+  routeSouth: number;
+  routeWest: number;
+  routeNorth: number;
+  routeEast: number;
+}
 
 class DriverCommuteModel extends BaseModel<DriverCommute> {
   protected readonly tableName = "driverCommutes";
+  protected readonly excludedColumns = [
+    "routeSavedAt",
+    "routeSouth",
+    "routeWest",
+    "routeNorth",
+    "routeEast",
+  ];
 
   // pg returns numeric columns as strings; clients get the numbers they sent.
   protected sanitize(row: DriverCommute): DriverCommute {
     return {
-      ...row,
+      ...super.sanitize(row),
       startLat: Number(row.startLat),
       startLng: Number(row.startLng),
       endLat: Number(row.endLat),
@@ -52,6 +71,41 @@ class DriverCommuteModel extends BaseModel<DriverCommute> {
       ...route,
       updatedAt: new Date(),
     } as unknown as Partial<DriverCommute>);
+  }
+
+  // Active commutes whose road was never fetched (or last tried before triedBefore), or was saved before savedBefore.
+  async needingRoute(
+    criteria: { userId?: string },
+    due: { savedBefore: Date; triedBefore: Date; limit: number },
+  ) {
+    const { savedBefore, triedBefore, limit } = due;
+    const rows: DriverCommute[] = await this.table
+      .where({ ...criteria, isActive: true })
+      .where((old) =>
+        old
+          .whereNull("routeSavedAt")
+          .orWhere("routeSavedAt", "<", savedBefore)
+          .orWhere((missing) =>
+            missing.whereNull("routeLine").where("routeSavedAt", "<", triedBefore),
+          ),
+      )
+      .orderBy("routeSavedAt", "asc", "first")
+      .limit(limit);
+    return rows.map((row) => this.sanitize(row));
+  }
+
+  // Only while the commute still runs between the points the route was fetched for.
+  async saveRoute(commute: DriverCommute, route: Partial<CommuteRoute>): Promise<void> {
+    const { id, startLat, startLng, endLat, endLng } = commute;
+    await this.table.where({ id, startLat, startLng, endLat, endLng }).update(route);
+  }
+
+  async dropRoutesSavedBefore(criteria: { userId?: string }, savedBefore: Date): Promise<void> {
+    await this.table
+      .where(criteria)
+      .where("routeSavedAt", "<", savedBefore)
+      .whereNotNull("routeLine")
+      .update({ routeLine: null });
   }
 
   // Trips reference their commute (ON DELETE RESTRICT), so a commute that was ever booked stays; the database

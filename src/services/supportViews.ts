@@ -1,3 +1,4 @@
+import { constants } from "../config/constants/index.js";
 import type { StoredAttachment } from "./storage.service.js";
 import type {
   supportTicketModel,
@@ -5,9 +6,6 @@ import type {
   TicketActivity,
 } from "../models/supportTicket.model.js";
 import type { MessageRow } from "../models/supportMessage.model.js";
-
-const PREVIEW_LENGTH = 120;
-const DAY = 86_400_000;
 
 // Where a file lives in storage is the server's business alone.
 export function attachmentView(attachment: StoredAttachment) {
@@ -43,7 +41,7 @@ function lastMessageView(last: TicketActivity["lastMessage"]) {
   return {
     id: last.id,
     from: last.senderSide === "user" ? ("user" as const) : ("support" as const),
-    preview: deleted || !last.body ? null : last.body.slice(0, PREVIEW_LENGTH),
+    preview: deleted || !last.body ? null : last.body.slice(0, constants.support.PREVIEW_LENGTH),
     attachmentKind: deleted ? null : (last.attachments[0]?.kind ?? null),
     deleted,
     createdAt: last.createdAt,
@@ -86,7 +84,7 @@ export function userTicketDetailView(
     canReply: ticket.status !== "closed",
     reopenUntil:
       ticket.status === "resolved" && ticket.resolvedAt
-        ? new Date(new Date(ticket.resolvedAt).getTime() + reopenWindowDays * DAY)
+        ? new Date(new Date(ticket.resolvedAt).getTime() + reopenWindowDays * constants.time.DAY_MS)
         : null,
   };
 }

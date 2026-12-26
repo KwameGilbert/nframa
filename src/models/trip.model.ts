@@ -1,4 +1,6 @@
 import type { Knex } from "knex";
+import { constants } from "../config/constants/index.js";
+import type { TripPaymentMethod, TripStatus } from "../config/constants/trips.js";
 import db from "../database/knex.js";
 import { BaseModel } from "./BaseModel.js";
 import { settingModel } from "./setting.model.js";
@@ -6,39 +8,13 @@ import { transactionModel } from "./transaction.model.js";
 import { heldUntil, walletModel } from "./wallet.model.js";
 import { WAIT_CHARGES_ENABLED } from "../config/features.js";
 import { calculateWait, type WaitSettings } from "../services/fare.service.js";
-import { EARTH_RADIUS_METERS, type Point } from "../services/geo.js";
+import type { Point } from "../services/geo.js";
 import { AppError } from "../utils/AppError.js";
 import { generateCode } from "../utils/code.js";
 import { isUniqueViolation } from "../utils/dbErrors.js";
 import { roundMoney } from "../utils/money.js";
 import { departureAt } from "../utils/tripTime.js";
 import type { AdminListTripsQuery } from "../schemas/trip.schema.js";
-
-export const TRIP_STATUSES = [
-  "awaiting_payment",
-  "pending",
-  "accepted",
-  "declined",
-  "cancelled",
-  "boarded",
-  "completed",
-  "no_show",
-  "expired",
-] as const;
-
-// wallet: held from the balance when the driver accepts. mobile_money: paid on the payment gateway's page when booking,
-// before the driver sees it.
-export const TRIP_PAYMENT_METHODS = ["wallet", "mobile_money"] as const;
-
-export type TripPaymentMethod = (typeof TRIP_PAYMENT_METHODS)[number];
-export type TripStatus = (typeof TRIP_STATUSES)[number];
-
-// A seat is used only once the trip is accepted; a pending request doesn't take one.
-const SEAT_STATUSES: TripStatus[] = ["accepted", "boarded", "completed"];
-// Trips still in play: at most one per rider, commute and date (trips_one_active_per_rider).
-const ACTIVE_STATUSES: TripStatus[] = ["awaiting_payment", "pending", "accepted", "boarded"];
-// Riders who hold a seat and haven't been dropped off yet: they're the stops on a run.
-const ON_BOARD_STATUSES: TripStatus[] = ["accepted", "boarded"];
 
 export interface Trip {
   id: string;
@@ -145,15 +121,19 @@ interface Page {
   limit: number;
 }
 
-export interface AvailableSearch extends Point, Page {
+// Who is looking, from where, and for which dates.
+export interface RunSearch extends Point {
   // Every date from date to until (both YYYY-MM-DD, inclusive) is searched.
   date: string;
   until: string;
-  radiusMeters: number;
   excludeUserId: string;
   // Today's runs that already left (departureTime at or before departsAfter, HH:MM:SS) are hidden.
   today: string;
   departsAfter: string;
+}
+
+export interface AvailableSearch extends RunSearch, Page {
+  radiusMeters: number;
 }
 
 export interface TripListFilter extends Page {
@@ -257,12 +237,18 @@ const sqlList = (statuses: TripStatus[]) => statuses.map((status) => `'${status}
 // haversineMeters), as the column alias.
 function distanceSql(latColumn: string, lngColumn: string, point: Point, alias: string) {
   return db.raw(
-    `2 * ${EARTH_RADIUS_METERS} * asin(least(1, sqrt(
+    `2 * ${constants.maps.EARTH_RADIUS_METERS} * asin(least(1, sqrt(
       power(sin(radians(??::float8 - ?) / 2), 2)
       + cos(radians(?)) * cos(radians(??::float8)) * power(sin(radians(??::float8 - ?) / 2), 2)
     ))) as ??`,
     [latColumn, point.lat, point.lat, latColumn, lngColumn, point.lng, alias],
   );
+}
+
+// How many degrees of latitude and longitude a distance is around a latitude.
+function degreesAround(lat: number, meters: number) {
+  const dLat = meters / constants.maps.METERS_PER_DEGREE;
+  return { dLat, dLng: dLat / Math.cos((lat * Math.PI) / 180) };
 }
 
 // The vehicle shown for a driver: commutes don't name one yet, so it's their newest active vehicle, verified
@@ -309,6 +295,34 @@ interface AvailableRow extends VehicleColumns {
   distanceToStartMeters: number;
   distanceMeters: number | null;
   durationSeconds: number | null;
+  routeLine: string | null;
+}
+
+// A bookable run as riders see it.
+function availableItem(row: AvailableRow) {
+  const vehicle = vehicleOf(row);
+  return {
+    commuteId: row.id,
+    driver: {
+      id: row.userId,
+      firstName: firstName(row.driverFullName),
+      profilePicture: row.driverProfilePicture,
+    },
+    vehicle: vehicle && { make: vehicle.make, model: vehicle.model, color: vehicle.color },
+    startAddress: row.startAddress,
+    startLat: Number(row.startLat),
+    startLng: Number(row.startLng),
+    endAddress: row.endAddress,
+    endLat: Number(row.endLat),
+    endLng: Number(row.endLng),
+    tripDate: row.tripDate,
+    departureAt: departureAt(row.tripDate, row.departureTime),
+    seatsLeft: row.seatsLeft,
+    distanceToStartMeters: Math.round(row.distanceToStartMeters),
+    distanceMeters: row.distanceMeters,
+    durationSeconds: row.durationSeconds,
+    routeLine: row.routeLine,
+  };
 }
 
 interface TripListRow extends Trip {
@@ -382,7 +396,7 @@ class TripModel extends BaseModel<Trip> {
   async seatsTaken(commuteId: string, tripDate: string, trx: Knex = db): Promise<number> {
     const row = await trx("trips")
       .where({ commuteId, tripDate })
-      .whereIn("status", SEAT_STATUSES)
+      .whereIn("status", constants.trips.SEAT_STATUSES)
       .first(trx.raw("count(*)::int as taken"));
     return (row as { taken: number }).taken;
   }
@@ -447,8 +461,8 @@ class TripModel extends BaseModel<Trip> {
     const hours = await settingModel.getValue("trips.staleAfterHours");
     const stale: Pick<Trip, "id" | "status">[] = await this.table
       .where(criteria)
-      .whereIn("status", ON_BOARD_STATUSES)
-      .where("scheduledDropoffAt", "<=", new Date(Date.now() - hours * 3_600_000))
+      .whereIn("status", constants.trips.ON_BOARD_STATUSES)
+      .where("scheduledDropoffAt", "<=", new Date(Date.now() - hours * constants.time.HOUR_MS))
       .select("id", "status");
     for (const trip of stale) {
       try {
@@ -461,55 +475,57 @@ class TripModel extends BaseModel<Trip> {
     }
   }
 
-  // Commutes a rider can request on a date, nearest start first: active, running that weekday, driver approved
-  // and active, not the rider's own, not yet departed, with a seat left, and starting within the radius (a
-  // bounding box on the indexed coordinates first, then the exact distance).
-  // One row per run: a commute on each date from search.date to search.until that it runs on.
-  async listAvailable(search: AvailableSearch) {
-    const { lat, lng, date, until, radiusMeters, page, limit } = search;
-    const dLat = radiusMeters / 111_320;
-    const dLng = radiusMeters / (111_320 * Math.cos((lat * Math.PI) / 180));
+  // Runs a rider can request, one row per commute and date from search.date to search.until that it runs on: active,
+  // running that weekday, driver approved, online and active, not the rider's own, not yet departed, and with a seat
+  // left. reach narrows the commutes ("c") to those that could suit the rider.
+  private bookableRuns(search: RunSearch, reach: (commutes: Knex.QueryBuilder) => void) {
+    const commutes = db("driverCommutes as c")
+      .join("carOwnerProfiles as p", "p.userId", "c.userId")
+      .join("users as u", "u.id", "c.userId")
+      .where({
+        "c.isActive": true,
+        "p.verificationStatus": "approved",
+        "p.isOnline": true,
+        "u.status": "active",
+      })
+      .whereNull("u.deletedAt")
+      .whereNot("c.userId", search.excludeUserId)
+      .crossJoin(
+        db.raw(`generate_series(?::timestamp, ?::timestamp, interval '1 day') as d("day")`, [
+          search.date,
+          search.until,
+        ]),
+      )
+      .whereRaw(`extract(isodow from d."day")::int = any(c."recurrenceDays")`)
+      .whereRaw(`(d."day"::date <> ?::date or c."departureTime" > ?)`, [
+        search.today,
+        search.departsAfter,
+      ])
+      .select(
+        "c.*",
+        "u.fullName as driverFullName",
+        "u.profilePicture as driverProfilePicture",
+        db.raw(`to_char(d."day", 'YYYY-MM-DD') as "tripDate"`),
+        distanceSql("c.startLat", "c.startLng", search, "distanceToStartMeters"),
+        db.raw(
+          `c."capacity" - (select count(*)::int from "trips" t where t."commuteId" = c."id" and t."tripDate" = d."day"::date and t."status" in (${sqlList(constants.trips.SEAT_STATUSES)})) as "seatsLeft"`,
+        ),
+      );
+    reach(commutes);
+    return db.from(commutes.as("a")).where("a.seatsLeft", ">", 0);
+  }
 
-    const matching = () => {
-      const commutes = db("driverCommutes as c")
-        .join("carOwnerProfiles as p", "p.userId", "c.userId")
-        .join("users as u", "u.id", "c.userId")
-        .where({
-          "c.isActive": true,
-          "p.verificationStatus": "approved",
-          "p.isOnline": true,
-          "u.status": "active",
-        })
-        .whereNull("u.deletedAt")
-        .whereNot("c.userId", search.excludeUserId)
-        .crossJoin(
-          db.raw(`generate_series(?::timestamp, ?::timestamp, interval '1 day') as d("day")`, [
-            date,
-            until,
-          ]),
-        )
-        .whereRaw(`extract(isodow from d."day")::int = any(c."recurrenceDays")`)
-        .whereBetween("c.startLat", [lat - dLat, lat + dLat])
-        .whereBetween("c.startLng", [lng - dLng, lng + dLng])
-        .whereRaw(`(d."day"::date <> ?::date or c."departureTime" > ?)`, [
-          search.today,
-          search.departsAfter,
-        ])
-        .select(
-          "c.*",
-          "u.fullName as driverFullName",
-          "u.profilePicture as driverProfilePicture",
-          db.raw(`to_char(d."day", 'YYYY-MM-DD') as "tripDate"`),
-          distanceSql("c.startLat", "c.startLng", { lat, lng }, "distanceToStartMeters"),
-          db.raw(
-            `c."capacity" - (select count(*)::int from "trips" t where t."commuteId" = c."id" and t."tripDate" = d."day"::date and t."status" in (${sqlList(SEAT_STATUSES)})) as "seatsLeft"`,
-          ),
-        );
-      return db
-        .from(commutes.as("a"))
-        .where("a.distanceToStartMeters", "<=", radiusMeters)
-        .where("a.seatsLeft", ">", 0);
-    };
+  // Runs starting within the radius (a bounding box on the indexed coordinates first, then the exact distance),
+  // earliest date first, then nearest start.
+  async listAvailable(search: AvailableSearch) {
+    const { lat, lng, radiusMeters, page, limit } = search;
+    const { dLat, dLng } = degreesAround(lat, radiusMeters);
+    const matching = () =>
+      this.bookableRuns(search, (commutes) =>
+        commutes
+          .whereBetween("c.startLat", [lat - dLat, lat + dLat])
+          .whereBetween("c.startLng", [lng - dLng, lng + dLng]),
+      ).where("a.distanceToStartMeters", "<=", radiusMeters);
 
     const [counted, rows] = await Promise.all([
       matching().first(db.raw("count(*)::int as total")) as Promise<{ total: number }>,
@@ -525,33 +541,34 @@ class TripModel extends BaseModel<Trip> {
         .offset((page - 1) * limit) as Promise<AvailableRow[]>,
     ]);
 
-    return {
-      totalItems: counted.total,
-      items: rows.map((row) => {
-        const vehicle = vehicleOf(row);
-        return {
-          commuteId: row.id,
-          driver: {
-            id: row.userId,
-            firstName: firstName(row.driverFullName),
-            profilePicture: row.driverProfilePicture,
-          },
-          vehicle: vehicle && { make: vehicle.make, model: vehicle.model, color: vehicle.color },
-          startAddress: row.startAddress,
-          startLat: Number(row.startLat),
-          startLng: Number(row.startLng),
-          endAddress: row.endAddress,
-          endLat: Number(row.endLat),
-          endLng: Number(row.endLng),
-          tripDate: row.tripDate,
-          departureAt: departureAt(row.tripDate, row.departureTime),
-          seatsLeft: row.seatsLeft,
-          distanceToStartMeters: Math.round(row.distanceToStartMeters),
-          distanceMeters: row.distanceMeters,
-          durationSeconds: row.durationSeconds,
-        };
+    return { totalItems: counted.total, items: rows.map(availableItem) };
+  }
+
+  // Runs whose road covers an area holding both places, wherever they start. Close to the area isn't close to the
+  // road: the caller checks each one with matchStops.
+  async listCovering(search: RunSearch, places: Point[], reachMeters: number) {
+    const rows = (await joinDriverVehicle(
+      this.bookableRuns(search, (commutes) => {
+        for (const { lat, lng } of places) {
+          const { dLat, dLng } = degreesAround(lat, reachMeters);
+          // Without a saved road, the area between the start and the end.
+          commutes
+            .whereRaw(`coalesce(c."routeSouth", least(c."startLat", c."endLat")) <= ?`, [
+              lat + dLat,
+            ])
+            .whereRaw(`coalesce(c."routeNorth", greatest(c."startLat", c."endLat")) >= ?`, [
+              lat - dLat,
+            ])
+            .whereRaw(`coalesce(c."routeWest", least(c."startLng", c."endLng")) <= ?`, [lng + dLng])
+            .whereRaw(`coalesce(c."routeEast", greatest(c."startLng", c."endLng")) >= ?`, [
+              lng - dLng,
+            ]);
+        }
       }),
-    };
+      "a.userId",
+    ).select("a.*", ...VEHICLE_COLUMNS)) as AvailableRow[];
+
+    return rows.map((row) => ({ ...availableItem(row), departureTime: row.departureTime }));
   }
 
   // Whether the rider has another trip in play whose pickup-to-drop-off window overlaps (from, to); back-to-back
@@ -564,7 +581,7 @@ class TripModel extends BaseModel<Trip> {
     const row = await this.table
       .where({ riderUserId })
       .whereNot({ commuteId })
-      .whereIn("status", ACTIVE_STATUSES)
+      .whereIn("status", constants.trips.ACTIVE_STATUSES)
       .where("scheduledPickupAt", "<", to)
       .where("scheduledDropoffAt", ">", from)
       .first("id");
@@ -654,7 +671,10 @@ class TripModel extends BaseModel<Trip> {
         await this.assertSeatLeft(trx, trip.commuteId, trip.tripDate);
         await walletModel.hold(trx, trip.riderUserId, trip.totalAmount);
         const expiresAt = new Date(
-          Math.min(now.getTime() + requestExpiryMinutes * 60_000, trip.scheduledPickupAt.getTime()),
+          Math.min(
+            now.getTime() + requestExpiryMinutes * constants.time.MINUTE_MS,
+            trip.scheduledPickupAt.getTime(),
+          ),
         );
         return this.updateIn(trx, tripId, {
           paidAt: now,
@@ -946,6 +966,7 @@ class TripModel extends BaseModel<Trip> {
           "c.endLat",
           "c.endLng",
           "c.departureTime",
+          "c.routeLine",
           "d.fullName",
           "d.profilePicture",
           "d.phoneCountryCode",
@@ -969,6 +990,7 @@ class TripModel extends BaseModel<Trip> {
         endLat: Number(context.endLat),
         endLng: Number(context.endLng),
         departureAt: departureAt(trip.tripDate, context.departureTime),
+        routeLine: context.routeLine as string | null,
       },
       driver: {
         fullName: context.fullName as string | null,
@@ -1037,7 +1059,7 @@ class TripModel extends BaseModel<Trip> {
     const rows = await db("trips as t")
       .join("users as r", "r.id", "t.riderUserId")
       .where({ "t.commuteId": commuteId, "t.tripDate": tripDate })
-      .whereIn("t.status", ON_BOARD_STATUSES)
+      .whereIn("t.status", constants.trips.ON_BOARD_STATUSES)
       .orderBy([
         { column: "t.createdAt", order: "asc" },
         { column: "t.id", order: "asc" },
@@ -1087,7 +1109,7 @@ class TripModel extends BaseModel<Trip> {
         .modify((query) => {
           const upcoming = (q: Knex.QueryBuilder) =>
             q
-              .whereIn("t.status", ACTIVE_STATUSES)
+              .whereIn("t.status", constants.trips.ACTIVE_STATUSES)
               .where((ahead) =>
                 ahead
                   .where("t.status", "boarded")
@@ -1233,7 +1255,7 @@ class TripModel extends BaseModel<Trip> {
     const row = await this.table
       .where({ commuteId })
       .where("tripDate", ">=", date)
-      .whereIn("status", ACTIVE_STATUSES)
+      .whereIn("status", constants.trips.ACTIVE_STATUSES)
       .whereNot({ status: "awaiting_payment" })
       .first("id");
     return row !== undefined;
@@ -1311,7 +1333,8 @@ class TripModel extends BaseModel<Trip> {
           id: row.riderUserId,
           fullName: row.riderFullName,
           profilePicture: row.riderProfilePicture,
-          phone: showPhones && SEAT_STATUSES.includes(row.status) ? phoneOf(row) : null,
+          phone:
+            showPhones && constants.trips.SEAT_STATUSES.includes(row.status) ? phoneOf(row) : null,
         },
         pickup: {
           address: row.pickupAddress,

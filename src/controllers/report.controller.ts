@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
+import { constants } from "../config/constants/index.js";
 import {
   reportModel,
   type ReportEvidence,
@@ -111,7 +112,7 @@ async function assertReportable(trip: Trip) {
 
   const hours = await settingModel.getValue("reports.filingWindowHours");
   const endedAt = trip.completedAt ?? trip.cancelledAt;
-  if (!endedAt || Date.now() > endedAt.getTime() + hours * 3_600_000) {
+  if (!endedAt || Date.now() > endedAt.getTime() + hours * constants.time.HOUR_MS) {
     throw AppError.conflict(`Reports can be filed up to ${hours} hours after a trip ends`);
   }
 }

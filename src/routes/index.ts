@@ -4,7 +4,8 @@ import { userRouter } from "./user.routes.js";
 import { driverProfileRouter } from "./driverProfile.routes.js";
 import { driverCommuteRouter } from "./driverCommute.routes.js";
 import { emergencyContactRouter } from "./emergencyContact.routes.js";
-import { sosIncidentRouter } from "./sosIncident.routes.js";
+// SOS is off for now (plans/PARKED_FEATURES.md).
+// import { sosIncidentRouter } from "./sosIncident.routes.js";
 import { reviewRouter } from "./review.routes.js";
 import { reportRouter } from "./report.routes.js";
 import { supportRouter } from "./support.routes.js";
@@ -44,7 +45,8 @@ router.use(verificationRouter);
 router.use(driverProfileRouter);
 router.use(driverCommuteRouter);
 router.use(emergencyContactRouter);
-router.use(sosIncidentRouter);
+// SOS is off for now (plans/PARKED_FEATURES.md).
+// router.use(sosIncidentRouter);
 router.use(reviewRouter);
 router.use(riderProfileRouter);
 router.use(vehicleRouter);

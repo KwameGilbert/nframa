@@ -6,13 +6,13 @@ import { settingModel } from "../src/models/setting.model.js";
 import { tripModel } from "../src/models/trip.model.js";
 import { calculateFare, getFareSettings } from "../src/services/fare.service.js";
 import { flushActivityLogs } from "../src/services/activityLog.service.js";
-import { getRoute } from "../src/services/maps.service.js";
 import { roundMoney } from "../src/utils/money.js";
 import { addDays, departureAt, isoWeekday, today } from "../src/utils/tripTime.js";
 import { api, auth, expectError, expectStatus } from "./helpers/api.js";
 import { createSignedInAdmin, loginAsSuperAdmin, signUpByPhone } from "./helpers/actors.js";
 import { trackForCleanup } from "./helpers/cleanup.js";
 import * as data from "./helpers/data.js";
+import type { Point } from "../src/services/geo.js";
 import {
   addCommute,
   along,
@@ -21,26 +21,13 @@ import {
   expectHoldsMatchTrips,
   insertTrip,
   newRider,
+  northOf,
+  remoteSpot,
   requestTrip,
   tomorrow,
   walletOf,
   type TestCommute,
 } from "./helpers/trips.js";
-
-type Point = { lat: number; lng: number };
-
-// A spot in northern Ghana, away from every other test's Accra and Kumasi commutes, so a search around it
-// finds only the commutes this test put there.
-function remoteSpot(): Point {
-  return {
-    lat: Number((7 + Math.random() * 4).toFixed(6)),
-    lng: Number((-3 + Math.random() * 3.3).toFixed(6)),
-  };
-}
-
-function northOf(point: Point, km: number): Point {
-  return { lat: Number((point.lat + km / 111.32).toFixed(6)), lng: point.lng };
-}
 
 // A commute starting at start and running 10 km north.
 function routeFrom(start: Point) {
@@ -244,8 +231,16 @@ describe("POST /trips", () => {
       driverUserId: driver.userId,
       tripDate: tomorrow(),
       status: "pending",
-      pickup: { address: pickup.address, lat: pickup.lat, lng: pickup.lng },
-      dropoff: { address: dropoff.address, lat: dropoff.lat, lng: dropoff.lng },
+      pickup: {
+        address: pickup.address,
+        lat: expect.closeTo(pickup.lat, 5),
+        lng: expect.closeTo(pickup.lng, 5),
+      },
+      dropoff: {
+        address: dropoff.address,
+        lat: expect.closeTo(dropoff.lat, 5),
+        lng: expect.closeTo(dropoff.lng, 5),
+      },
       pickupProgress: 0.2,
       dropoffProgress: 0.8,
       scheduledPickupAt: new Date(
@@ -272,7 +267,11 @@ describe("POST /trips", () => {
       (await settingModel.getValue("trips.requestExpiryMinutes")) * 60_000,
     );
 
-    const leg = await getRoute(pickup, dropoff);
+    // Their share of the commute's road.
+    const leg = {
+      distanceMeters: Math.round(0.6 * saved.distanceMeters),
+      durationSeconds: Math.round(0.6 * saved.durationSeconds),
+    };
     const fare = calculateFare(leg, await getFareSettings());
     expect(trip).toMatchObject({
       distanceMeters: leg.distanceMeters,
@@ -470,18 +469,6 @@ describe("POST /trips", () => {
         () => `Trips can be booked at most ${windowDays} days ahead`,
       ],
       [
-        "a pickup off the route",
-        () => requestTrip(rider, main.commute, { pickup: offRoute(along(main.commute, 0.2), 3) }),
-        400,
-        () => `Pickup is more than ${toleranceKm} km from the commute's route`,
-      ],
-      [
-        "a drop-off off the route",
-        () => requestTrip(rider, main.commute, { dropoff: offRoute(along(main.commute, 0.8), 3) }),
-        400,
-        () => `Drop-off is more than ${toleranceKm} km from the commute's route`,
-      ],
-      [
         "a drop-off before the pickup",
         () =>
           requestTrip(rider, main.commute, {
@@ -506,6 +493,22 @@ describe("POST /trips", () => {
     ])("refuses %s", async (_label, send, status, error) => {
       // Requests and messages are built when the test runs, after beforeAll has set them up.
       expectError(await send(), status, error());
+    });
+
+    it("refuses a stop too far from the route, saying how far it is and what is allowed", async () => {
+      const far = offRoute(along(main.commute, 0.2), 3);
+      const pickup = await requestTrip(rider, main.commute, { pickup: far });
+      expectStatus(pickup, 400);
+      expect(pickup.body.error).toMatch(
+        new RegExp(
+          `^Pickup is [\\d.]+ km from this driver's route. Choose a place within ${toleranceKm} km of it$`,
+        ),
+      );
+      const dropoff = await requestTrip(rider, main.commute, {
+        dropoff: offRoute(along(main.commute, 0.8), 3),
+      });
+      expectStatus(dropoff, 400);
+      expect(dropoff.body.error).toMatch(/^Drop-off is /);
     });
 
     it("refuses a commute that doesn't exist", async () => {

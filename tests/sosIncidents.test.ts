@@ -97,7 +97,8 @@ beforeAll(async () => {
   trip = await insertTrip(shared.commute, riderOnTrip.userId, { status: "accepted" });
 });
 
-describe("POST /safety/sos", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("POST /safety/sos", () => {
   it("lets a rider raise an alert, snapshots their contacts and alerts the safety desk", async () => {
     const rider = await newRider();
     const contact = {
@@ -236,7 +237,8 @@ describe("POST /safety/sos", () => {
   });
 });
 
-describe("GET /safety/sos/active", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("GET /safety/sos/active", () => {
   it("returns the alert in play, without operations' notes", async () => {
     const rider = await newRider();
     const incident = await raise(rider);
@@ -274,7 +276,8 @@ describe("GET /safety/sos/active", () => {
   });
 });
 
-describe("POST /safety/sos/:id/cancel", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("POST /safety/sos/:id/cancel", () => {
   it("lets the person cancel their alert, and tells the safety desk", async () => {
     const rider = await newRider();
     const incident = await raise(rider);
@@ -387,7 +390,8 @@ describe("POST /safety/sos/:id/cancel", () => {
   });
 });
 
-describe("GET /admin/safety/incidents", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("GET /admin/safety/incidents", () => {
   it("lists alerts newest first with the person's name and phone, in pages", async () => {
     const rider = await newRider();
     const incident = await raise(rider);
@@ -449,7 +453,8 @@ describe("GET /admin/safety/incidents", () => {
   });
 });
 
-describe("GET /admin/safety/incidents/:id", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("GET /admin/safety/incidents/:id", () => {
   it("shows the full incident, with the contacts snapshot, and records the view", async () => {
     const rider = await newRider();
     const incident = await raise(rider);
@@ -483,7 +488,8 @@ describe("GET /admin/safety/incidents/:id", () => {
   });
 });
 
-describe("PATCH /admin/safety/incidents/:id", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("PATCH /admin/safety/incidents/:id", () => {
   it("moves an alert through review and services to resolved, telling the person and the desk each time", async () => {
     const rider = await newRider();
     const incident = await raise(rider);
@@ -626,7 +632,8 @@ function adminCancel(admin: { token: string }, id: string, body?: object) {
   return body ? req.send(body) : req;
 }
 
-describe("POST /admin/safety/incidents/:id/cancel", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("POST /admin/safety/incidents/:id/cancel", () => {
   it("lets staff call an alert off, recording who and why, and tells the person and the desk", async () => {
     const incident = await seedIncident();
 
@@ -820,7 +827,8 @@ describe("POST /admin/safety/incidents/:id/cancel", () => {
   });
 });
 
-describe("the safety desk room", () => {
+// SOS is off for now (plans/PARKED_FEATURES.md).
+describe.skip("the safety desk room", () => {
   const joined = async (userId: string, userType: "user" | "admin") => {
     const actual = await vi.importActual<typeof import("../src/services/socket.service.js")>(
       "../src/services/socket.service.js",

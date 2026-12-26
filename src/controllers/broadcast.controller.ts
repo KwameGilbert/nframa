@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { constants } from "../config/constants/index.js";
 import {
   EDITABLE_STATUSES,
   broadcastModel,
@@ -11,7 +12,7 @@ import { logActivity } from "../services/activityLog.service.js";
 import { getSmsBalance } from "../services/sms.service.js";
 import { AppError } from "../utils/AppError.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
-import { SMS_MAX_SEGMENTS, smsSegments } from "../utils/sms.js";
+import { smsSegments } from "../utils/sms.js";
 import type {
   AudiencePreviewQuery,
   BroadcastParams,
@@ -22,8 +23,6 @@ import type {
 } from "../schemas/broadcast.schema.js";
 
 const BROADCAST_ACTIVITY = { module: "broadcasts", targetType: "broadcast" } as const;
-const MIN_SCHEDULE_LEAD_MS = 60 * 1000;
-const MAX_SCHEDULE_DAYS = 90;
 
 function staffId(req: Request) {
   if (!req.auth) {
@@ -76,9 +75,9 @@ async function notEditable(id: string, doing: string) {
 function assertSmsFits(broadcast: Pick<Broadcast, "title" | "body" | "smsText" | "channels">) {
   if (!broadcast.channels.includes("sms")) return;
   const segments = smsSegments(smsTextOf(broadcast));
-  if (segments > SMS_MAX_SEGMENTS) {
+  if (segments > constants.messaging.SMS_MAX_SEGMENTS) {
     throw AppError.badRequest(
-      `The SMS would be ${segments} messages long; keep it to ${SMS_MAX_SEGMENTS} or set a shorter smsText`,
+      `The SMS would be ${segments} messages long; keep it to ${constants.messaging.SMS_MAX_SEGMENTS} or set a shorter smsText`,
     );
   }
 }
@@ -173,11 +172,16 @@ export async function scheduleBroadcast(req: Request, res: Response) {
   const { id } = req.validated.params as BroadcastParams;
   const { scheduledFor } = req.validated.body as ScheduleBroadcastInput;
   const when = new Date(scheduledFor);
-  if (when.getTime() < Date.now() + MIN_SCHEDULE_LEAD_MS) {
+  if (when.getTime() < Date.now() + constants.messaging.BROADCAST_MIN_LEAD_MS) {
     throw AppError.badRequest("scheduledFor must be at least a minute from now");
   }
-  if (when.getTime() > Date.now() + MAX_SCHEDULE_DAYS * 86_400_000) {
-    throw AppError.badRequest(`scheduledFor can be at most ${MAX_SCHEDULE_DAYS} days ahead`);
+  if (
+    when.getTime() >
+    Date.now() + constants.messaging.BROADCAST_MAX_DAYS_AHEAD * constants.time.DAY_MS
+  ) {
+    throw AppError.badRequest(
+      `scheduledFor can be at most ${constants.messaging.BROADCAST_MAX_DAYS_AHEAD} days ahead`,
+    );
   }
 
   const existing = await loadBroadcast(id);

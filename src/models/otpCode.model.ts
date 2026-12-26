@@ -12,9 +12,6 @@ export interface OtpCode {
   createdAt: Date;
 }
 
-export const OTP_EXPIRY_MINUTES = 5;
-export const OTP_MAX_ATTEMPTS = 5;
-
 interface CreateOtpInput {
   identifier: string;
   channel: string;

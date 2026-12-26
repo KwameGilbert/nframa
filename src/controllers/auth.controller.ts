@@ -1,11 +1,12 @@
 import type { Request, Response } from "express";
+import { constants } from "../config/constants/index.js";
 import { userModel, type User } from "../models/user.model.js";
 import { adminUserModel } from "../models/adminUser.model.js";
 import { roleModel } from "../models/role.model.js";
 import { rolePermissionModel } from "../models/rolePermission.model.js";
 import { driverProfileModel } from "../models/driverProfile.model.js";
 import { riderProfileModel } from "../models/riderProfile.model.js";
-import { otpCodeModel, OTP_EXPIRY_MINUTES, OTP_MAX_ATTEMPTS } from "../models/otpCode.model.js";
+import { otpCodeModel } from "../models/otpCode.model.js";
 import { authSessionModel } from "../models/authSession.model.js";
 import { pushDeviceModel } from "../models/pushDevice.model.js";
 import { socialAccountModel } from "../models/socialAccount.model.js";
@@ -153,17 +154,19 @@ async function sendOtp(
     channel,
     purpose,
     codeHash: hashOtpCode(code),
-    expiresAt: new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000),
+    expiresAt: new Date(Date.now() + constants.auth.OTP_EXPIRY_MINUTES * constants.time.MINUTE_MS),
   });
 
-  const message = `Your Nframa ${label} is ${code}. It expires in ${OTP_EXPIRY_MINUTES} minutes.`;
+  const message = `Your Nframa ${label} is ${code}. It expires in ${constants.auth.OTP_EXPIRY_MINUTES} minutes.`;
   const deliveries =
     channel === "sms"
       ? [
           sendSms(identifier, message),
-          ...(alsoEmail ? [sendOtpEmail(alsoEmail, label, code, OTP_EXPIRY_MINUTES)] : []),
+          ...(alsoEmail
+            ? [sendOtpEmail(alsoEmail, label, code, constants.auth.OTP_EXPIRY_MINUTES)]
+            : []),
         ]
-      : [sendOtpEmail(identifier, label, code, OTP_EXPIRY_MINUTES)];
+      : [sendOtpEmail(identifier, label, code, constants.auth.OTP_EXPIRY_MINUTES)];
 
   const results = await Promise.allSettled(deliveries);
   const failed = results.filter((result) => result.status === "rejected");
@@ -186,7 +189,7 @@ async function consumeOtp(identifier: string, purpose: string, code: string) {
   if (otp.expiresAt.getTime() < Date.now()) {
     throw AppError.badRequest("Verification code has expired");
   }
-  if (otp.attemptCount >= OTP_MAX_ATTEMPTS) {
+  if (otp.attemptCount >= constants.auth.OTP_MAX_ATTEMPTS) {
     throw AppError.badRequest("Too many attempts, request a new code");
   }
   if (otp.codeHash !== hashOtpCode(code)) {
@@ -214,7 +217,7 @@ async function fetchProfile(account: User) {
 }
 
 function createSessionExpiry(): Date {
-  return new Date(Date.now() + REFRESH_TOKEN_EXPIRES_IN_DAYS * 24 * 60 * 60 * 1000);
+  return new Date(Date.now() + REFRESH_TOKEN_EXPIRES_IN_DAYS * constants.time.DAY_MS);
 }
 
 async function issueTokens(userId: string, userType: "user" | "admin", role: string, req: Request) {

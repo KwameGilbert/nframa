@@ -446,9 +446,7 @@ export function sendReportEmail(
           heading: "Report received",
           body:
             `<p>Hi ${name}, we received your report and our team will look into it. We'll email you as it moves forward.</p>` +
-            (options.urgent
-              ? "<p>If you are in danger right now, call 112 or use the SOS button in the app.</p>"
-              : ""),
+            (options.urgent ? "<p>If you are in danger right now, call 112.</p>" : ""),
         };
       case "underReview":
         return {

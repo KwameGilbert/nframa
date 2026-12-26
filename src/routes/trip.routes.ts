@@ -7,6 +7,8 @@ import {
   tripBoardLimit,
   tripBrowseLimit,
   tripLocationLimit,
+  tripQuoteIpLimit,
+  tripQuoteLimit,
   tripRequestLimit,
 } from "../middlewares/rateLimit.js";
 import { idParamsSchema } from "../schemas/common.schema.js";
@@ -19,6 +21,7 @@ import {
   createTripSchema,
   declineTripSchema,
   listTripsQuerySchema,
+  quoteTripSchema,
   tripIdParamsSchema,
   tripLocationSchema,
 } from "../schemas/trip.schema.js";
@@ -36,6 +39,7 @@ import {
   listCommuteTrips,
   listTrips,
   markArrived,
+  quoteTrip,
   reportNoShow,
   requestTrip,
   shareTripLocation,
@@ -78,6 +82,15 @@ tripRouter.get(
   tripBrowseLimit,
   validate({ query: availableTripsQuerySchema }),
   listAvailableTrips,
+);
+
+tripRouter.post(
+  "/trips/quote",
+  tripQuoteIpLimit,
+  authenticate,
+  tripQuoteLimit,
+  validate({ body: quoteTripSchema }),
+  quoteTrip,
 );
 
 tripRouter.post(
