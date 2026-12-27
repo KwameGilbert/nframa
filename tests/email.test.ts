@@ -405,13 +405,14 @@ describe("payment and payout method mails", () => {
     return res.body.data.id as string;
   }
 
+  // Payment method checks are off: the skipped tests are for when they're back on.
   const review = (id: string, verificationStatus: string) =>
     api
       .patch(`/admin/payment-methods/${id}`)
       .set(auth(superAdmin.token))
       .send({ verificationStatus });
 
-  it("tells the owner when it's verified or rejected, with their label escaped, and stays quiet on a reset", async () => {
+  it.skip("tells the owner when it's verified or rejected, with their label escaped, and stays quiet on a reset", async () => {
     const owner = await signUpByPhone("rider");
     const email = await giveEmail(owner.userId);
     const id = await savedMethod(owner, "My <i>MoMo</i>");
@@ -428,7 +429,7 @@ describe("payment and payout method mails", () => {
     expect(sentTo(email)).toHaveLength(2);
   });
 
-  it("doesn't repeat itself when the status doesn't change", async () => {
+  it.skip("doesn't repeat itself when the status doesn't change", async () => {
     const owner = await signUpByPhone("rider");
     const email = await giveEmail(owner.userId);
     const id = await savedMethod(owner, "Repeat check");
@@ -445,7 +446,6 @@ describe("payment and payout method mails", () => {
     const owner = await signUpByPhone("driver");
     const email = await giveEmail(owner.userId);
     const paymentMethodId = await savedMethod(owner, "Payout <b>MoMo</b>");
-    expectStatus(await review(paymentMethodId, "verified"), 200);
 
     const added = await api
       .post("/payout-methods")

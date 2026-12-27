@@ -221,7 +221,7 @@ export function sendTopUpFailedEmail(userId: string, amount: number, currency: s
   }));
 }
 
-// Staff verify payment methods for now; the owner can't use one for payouts until then.
+// Nothing sends this while payment method checks are off.
 export function sendPaymentMethodReviewEmail(
   userId: string,
   label: string,

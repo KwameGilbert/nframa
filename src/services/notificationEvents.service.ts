@@ -335,6 +335,7 @@ export function notifyMoneyDesk(kind: "withdrawals" | "payments", count: number)
   });
 }
 
+// Nothing sends this while payment method checks are off.
 export function notifyPaymentMethod(userId: string, status: "verified" | "failed") {
   return deliverNotification(
     userId,

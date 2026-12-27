@@ -45,12 +45,25 @@ class PaymentMethodModel extends BaseModel<PaymentMethod> {
   // The provider's token (attached when charging is integrated) and the duplicate-check key stay internal.
   protected readonly excludedColumns = ["tokenizedReference", "identifier", "provider"];
 
+  // Verified as it's saved, and primary if the person has none. Payment method checks are off: with them on, it started
+  // pending and setVerification did both.
   async createMethod(input: NewPaymentMethod): Promise<PaymentMethod> {
     try {
-      const [row] = await this.table
-        .insert({ ...input, id: randomUUID(), metadata: JSON.stringify(input.metadata) })
-        .returning("*");
-      return this.sanitize(row);
+      return await db.transaction(async (trx) => {
+        await this.lockOwner(trx, input.userId);
+        const [row] = await trx(this.tableName)
+          .insert({
+            ...input,
+            id: randomUUID(),
+            metadata: JSON.stringify(input.metadata),
+            verificationStatus: "verified",
+            isVerified: true,
+            verificationCompletedAt: new Date(),
+            isPrimary: !(await this.hasPrimary(trx, input.userId)),
+          })
+          .returning("*");
+        return this.sanitize(row);
+      });
     } catch (err) {
       if ((err as { code?: string }).code === "23505") {
         throw AppError.conflict("You have already saved this payment method");
@@ -124,6 +137,12 @@ class PaymentMethodModel extends BaseModel<PaymentMethod> {
     return trx("users").where("id", userId).forNoKeyUpdate().first("id");
   }
 
+  private async hasPrimary(trx: Knex.Transaction, userId: string): Promise<boolean> {
+    return !!(await trx(this.tableName)
+      .where({ userId, isPrimary: true, isActive: true })
+      .first("id"));
+  }
+
   async setPrimary(id: string, userId: string): Promise<PaymentMethod | undefined> {
     try {
       return await db.transaction(async (trx) => {
@@ -145,6 +164,7 @@ class PaymentMethodModel extends BaseModel<PaymentMethod> {
     return row && this.sanitize(row);
   }
 
+  // Nothing in the API calls this while payment method checks are off.
   // Only a verified method can be primary: losing verification drops it, and the first one to be verified
   // becomes primary if the person has none. byName never overrules staff: it only applies while the method waits for
   // them, and not if they rejected the same account before (see deactivate).
@@ -179,14 +199,9 @@ class PaymentMethodModel extends BaseModel<PaymentMethod> {
           .returning("*");
         if (!row) return undefined;
 
-        if (verified && !row.isPrimary) {
-          const hasPrimary = await trx(this.tableName)
-            .where({ userId: row.userId, isPrimary: true, isActive: true })
-            .first("id");
-          if (!hasPrimary) {
-            row.isPrimary = true;
-            await trx(this.tableName).where({ id }).update({ isPrimary: true });
-          }
+        if (verified && !row.isPrimary && !(await this.hasPrimary(trx, row.userId))) {
+          row.isPrimary = true;
+          await trx(this.tableName).where({ id }).update({ isPrimary: true });
         }
         return this.sanitize(row);
       });
@@ -195,6 +210,7 @@ class PaymentMethodModel extends BaseModel<PaymentMethod> {
     }
   }
 
+  // Not used while payment method checks are off.
   // Soft delete: the row stays, so that an account staff rejected isn't verified by its name when saved again. A payout method built on it goes with it.
   async deactivate(id: string): Promise<PaymentMethod | undefined> {
     return db.transaction(async (trx) => {

@@ -97,7 +97,7 @@ export async function createPayoutMethod(req: Request, res: Response) {
     throw AppError.badRequest("Payouts go to a mobile money number or a bank account, not a card");
   }
   if (!payment.isVerified) {
-    throw AppError.conflict("Verify this payment method before using it for payouts");
+    throw AppError.conflict("This payment method isn't verified. Remove it and save it again");
   }
 
   const method = await payoutMethodModel.createMethod(paymentMethodId, driverUserId, settings);
@@ -230,7 +230,7 @@ export async function requestDriverPayout(req: Request, res: Response) {
   }
   if (method.paymentVerificationStatus !== "verified") {
     throw AppError.conflict(
-      "Verify this payout method's payment method before requesting a payout",
+      "This payout method's account isn't verified. Remove it and save it again",
     );
   }
   if (amount < method.minimumThreshold) {

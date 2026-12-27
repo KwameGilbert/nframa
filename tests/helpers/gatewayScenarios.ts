@@ -23,16 +23,11 @@ export async function topUp(rider: Rider, amount: number, body: object = {}) {
   return res.body.data as { reference: string; authorizationUrl: string | null; method: string };
 }
 
-export async function saveAccount(rider: Rider, body: object, verified = false) {
+export async function saveAccount(rider: Rider, body: object) {
   const res = await api.post("/payment-methods").set(auth(rider.token)).send(body);
   expectStatus(res, 201);
   const { id } = res.body.data as { id: string };
   trackForCleanup("paymentMethods", { id });
-  if (verified) {
-    await db("paymentMethods")
-      .where({ id })
-      .update({ verificationStatus: "verified", isVerified: true });
-  }
   return id;
 }
 
@@ -166,7 +161,7 @@ export function gatewayScenarios(gateway: TestGateway) {
         accountName: "Ama Mensah",
         accountNumber: String(++lastAccount),
       };
-      const toBank = await withdraw(rider, 30, await saveAccount(rider, bank, true));
+      const toBank = await withdraw(rider, 30, await saveAccount(rider, bank));
 
       expect([own.status, toBank.status]).toEqual(["paid", "paid"]);
       expect(gateway.transfer(own.providerReference!)).toEqual({ amountPesewas: 1900, calls: 1 });

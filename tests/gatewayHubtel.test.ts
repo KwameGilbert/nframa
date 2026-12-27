@@ -7,6 +7,7 @@ import { flushActivityLogs } from "../src/services/activityLog.service.js";
 import { createSignedInAdmin, loginAsSuperAdmin } from "./helpers/actors.js";
 import { api, auth, expectStatus } from "./helpers/api.js";
 import * as data from "./helpers/data.js";
+import { setVerification } from "./helpers/paymentMethods.js";
 import {
   balanceOf,
   gatewayScenarios,
@@ -98,11 +99,12 @@ describe("what Hubtel is sent", () => {
     });
 
     const accountNumber = String(Date.now());
-    const bank = await saveAccount(
-      rider,
-      { type: "bank_account", bankCode: "040100", accountName: "Ama Mensah", accountNumber },
-      true,
-    );
+    const bank = await saveAccount(rider, {
+      type: "bank_account",
+      bankCode: "040100",
+      accountName: "Ama Mensah",
+      accountNumber,
+    });
     const toBank = await withdraw(rider, 30, bank);
     expect(hubtelPayout(toBank.providerReference!)).toMatchObject({
       url: "https://smp.hubtel.com/api/merchants/disbursement-1/send/bank/gh/300304",
@@ -208,28 +210,26 @@ describe("paying by a prompt", () => {
     expect(await status(again)).toBe("success");
   });
 
-  it("never goes to someone else's number", async () => {
+  it("goes only to a Ghana number the payer saved, and not one staff rejected", async () => {
     const [rider, stranger] = await Promise.all([bookingRider(0), bookingRider(0)]);
     const phoneNumber = `+233${data.ghanaPhoneNumber()}`;
     const other = { type: "mobile_money", network: "mtn", phoneNumber };
-    const unverified = await saveAccount(rider, other);
-    const foreign = await saveAccount(
-      rider,
-      { ...other, phoneNumber: `+2348${String(Date.now()).slice(-9)}` },
-      true,
-    );
+    const saved = await saveAccount(rider, other);
+    await setVerification(saved, "failed");
+    const foreign = await saveAccount(rider, {
+      ...other,
+      phoneNumber: `+2348${String(Date.now()).slice(-9)}`,
+    });
 
     expectStatus(await askToPay(rider, {}), 400);
     expectStatus(await askToPay(rider, { paymentMethodId: await saveOwnNumber(stranger) }), 404);
-    for (const paymentMethodId of [unverified, foreign]) {
+    for (const paymentMethodId of [saved, foreign]) {
       expectStatus(await askToPay(rider, { paymentMethodId }), 409);
     }
     expect(await db("transactions").where({ userId: rider.userId })).toEqual([]);
 
-    await db("paymentMethods")
-      .where({ id: unverified })
-      .update({ verificationStatus: "verified", isVerified: true });
-    expectStatus(await askToPay(rider, { paymentMethodId: unverified }), 201);
+    await setVerification(saved, "verified");
+    expectStatus(await askToPay(rider, { paymentMethodId: saved }), 201);
   });
 
   it.each(["lostAnswer", "serverError", "unclear", "duplicate"] as const)(

@@ -2,11 +2,11 @@ import { beforeAll, describe, expect, it } from "vitest";
 import db from "../src/database/knex.js";
 import { walletModel } from "../src/models/wallet.model.js";
 import { api, auth, expectStatus } from "./helpers/api.js";
-import { createSignedInAdmin, loginAsSuperAdmin, signUpByPhone } from "./helpers/actors.js";
+import { signUpByPhone } from "./helpers/actors.js";
 import { trackForCleanup } from "./helpers/cleanup.js";
 import * as data from "./helpers/data.js";
+import { setVerification } from "./helpers/paymentMethods.js";
 
-let verifier: Awaited<ReturnType<typeof createSignedInAdmin>>; // users: update
 let rider: Awaited<ReturnType<typeof signUpByPhone>>;
 
 const HOUR = 60 * 60 * 1000;
@@ -37,11 +37,6 @@ async function payoutMethod(owner: { token: string }, extra: object = {}) {
   expectStatus(pm, 201);
   const paymentMethodId = pm.body.data.id as string;
   trackForCleanup("paymentMethods", { id: paymentMethodId });
-  await api
-    .patch(`/admin/payment-methods/${paymentMethodId}`)
-    .set(auth(verifier.token))
-    .send({ verificationStatus: "verified" })
-    .expect(200);
 
   const res = await api
     .post("/payout-methods")
@@ -69,11 +64,7 @@ function requestPayout(driver: { token: string }, payoutMethodId: string, amount
 }
 
 beforeAll(async () => {
-  const superAdmin = await loginAsSuperAdmin();
-  [verifier, rider] = await Promise.all([
-    createSignedInAdmin(superAdmin.token, { users: { update: true } }),
-    signUpByPhone("rider"),
-  ]);
+  rider = await signUpByPhone("rider");
 });
 
 describe("held earnings", () => {
@@ -226,16 +217,12 @@ describe("POST /drivers/me/payouts", () => {
   it("refuses a method whose payment method is no longer verified", async () => {
     const driver = await newDriver(10);
     const method = await payoutMethod(driver);
-    await api
-      .patch(`/admin/payment-methods/${method.paymentMethodId}`)
-      .set(auth(verifier.token))
-      .send({ verificationStatus: "failed" })
-      .expect(200);
+    await setVerification(method.paymentMethodId, "failed");
 
     const res = await requestPayout(driver, method.id, 5);
     expectStatus(res, 409);
     expect(res.body.error).toBe(
-      "Verify this payout method's payment method before requesting a payout",
+      "This payout method's account isn't verified. Remove it and save it again",
     );
   });
 

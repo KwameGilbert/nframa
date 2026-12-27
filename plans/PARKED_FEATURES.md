@@ -6,6 +6,7 @@ Things we decided to leave out for now, so they aren't forgotten. When one is pi
 | ------------------------ | ---------- | ------------------- |
 | Waiting charges          | 2026-12-25 | Built, switched off |
 | SOS alerts               | 2026-12-26 | Built, switched off |
+| Payment method checks    | 2026-12-27 | Built, switched off |
 | Phone prompt on Paystack | 2026-12-25 | Hubtel only         |
 | Refunds to mobile money  | 2026-12-26 | Not built           |
 | Reselling a freed seat   | 2026-12-26 | Not built           |
@@ -27,6 +28,15 @@ A rider or driver holding a button to alert our safety team, and the team's desk
 - **Now:** the server has no SOS routes (404), the apps have no SOS button, banner or screen, and the admin site has no Safety page. The code, the `sosIncidents` table and past alerts are kept. Emergency contacts and calling 112 still work.
 - **Kept on purpose:** the `sos` permission still exists, because saved roles hold it, and so do the `sos.*` notification types, because old notifications use them.
 - **To turn on:** search each repo for "SOS is off" and uncomment what it marks, put back the wording around it (help, reports, emergency contact docs), and change `describe.skip` back in `tests/sosIncidents.test.ts`, `tests/pushSafety.test.ts` and `tests/email.test.ts`. Release the server and the admin site before the apps, or an alert would go nowhere.
+
+## Payment method checks
+
+Staff verifying a mobile money number or bank account before money can be sent to it, or Hubtel confirming that it's registered to the person's own name.
+
+- **Now:** every payment method is verified as it's saved. The ones that were waiting were verified by a migration; the ones staff had rejected stay rejected until they're removed and saved again.
+- **What that allows:** someone who gets into an account can add their own number and withdraw to it, up to the automatic limit per day. On Hubtel, someone can also save a stranger's number and have payment requests sent to it. Hubtel's go-live checklist asks for this not to be possible, so settle it before switching to Hubtel.
+- **To turn on:** search the server and the admin site for "Payment method checks are off" and uncomment what it marks. In `paymentMethodModel.createMethod`, save methods as `pending` again. Put back the wording in `src/docs`, `MOBILE_INTEGRATION_GUIDE.md` and `.claude/rules/payment-methods.md`, change `it.skip`/`describe.skip` back in `tests/paymentMethods.test.ts`, `tests/gatewayAccounts.test.ts` and `tests/email.test.ts`, and correct the tests that expect new methods to work at once.
+- **A middle way:** switch on only Hubtel's name check, so accounts in someone else's name wait and the rest work at once.
 
 ## Phone prompt on Paystack
 

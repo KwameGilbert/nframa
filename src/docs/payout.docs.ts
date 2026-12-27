@@ -43,7 +43,7 @@ registry.registerPath({
     ),
     409: errorResponse(
       "Not verified, or already a payout method",
-      "Verify this payment method before using it for payouts",
+      "This payment method isn't verified. Remove it and save it again",
     ),
   },
 });

@@ -17,7 +17,7 @@ registry.registerPath({
   tags: TAGS,
   summary: "What I can withdraw, and where to",
   description:
-    "Everything the withdraw screen needs: how much can be withdrawn now, the smallest amount, and the rider's saved mobile money and bank accounts (never cards) with the fee for each and whether money can go there yet. The rider's own sign-in number works at once; any other account has to be verified by staff first. Save accounts with POST /payment-methods.",
+    "Everything the withdraw screen needs: how much can be withdrawn now, the smallest amount, and the rider's saved mobile money and bank accounts (never cards) with the fee for each and whether money can go there yet. Every account works as soon as it's saved, unless the payment gateway can't pay it or staff rejected it in the past. Save accounts with POST /payment-methods.",
   responses: {
     200: successResponse(
       "Withdrawal options retrieved successfully",
@@ -47,8 +47,8 @@ registry.registerPath({
       "Payment method not found: 5f0c9c1e-8d3a-4b7e-9a52-6a1f0f3b2c11",
     ),
     409: errorResponse(
-      "Not enough balance, an account money can't go to yet, or another withdrawal still open",
-      "Our team has to verify this account before you can withdraw to it",
+      "Not enough balance, an account money can't go to, or another withdrawal still open",
+      "We couldn't verify this account. Remove it and save it again with the correct details",
     ),
     423: errorResponse("The wallet is frozen", "This wallet is frozen"),
     503: errorResponse("No payment gateway is set up", "Payments are not configured"),

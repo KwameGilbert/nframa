@@ -72,17 +72,8 @@ DELETE {{baseUrl}}/payment-methods/{{paymentMethodId}}
 Authorization: Bearer {{userToken}}
 
 ### Admin: list everyone's payment methods (users: read)
-GET {{baseUrl}}/admin/payment-methods?verificationStatus=pending&page=1&limit=20
+GET {{baseUrl}}/admin/payment-methods?verificationStatus=verified&page=1&limit=20
 Authorization: Bearer {{adminToken}}
-
-### Admin: verify, reject or reset a payment method (users: update)
-PATCH {{baseUrl}}/admin/payment-methods/{{paymentMethodId}}
-Authorization: Bearer {{adminToken}}
-Content-Type: application/json
-
-{
-  "verificationStatus": "verified"
-}
 
 ### Admin: remove a payment method (users: delete)
 DELETE {{baseUrl}}/admin/payment-methods/{{paymentMethodId}}

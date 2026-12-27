@@ -5,7 +5,7 @@ import { requirePermission } from "../middlewares/authorize.js";
 import { paymentMethodSaveLimit, payoutIpLimit } from "../middlewares/rateLimit.js";
 import {
   adminListPaymentMethodsQuerySchema,
-  adminUpdatePaymentMethodSchema,
+  // adminUpdatePaymentMethodSchema,
   createPaymentMethodSchema,
   listPaymentMethodsQuerySchema,
   paymentMethodParamsSchema,
@@ -14,7 +14,7 @@ import {
 import {
   adminDeletePaymentMethod,
   adminListPaymentMethods,
-  adminUpdatePaymentMethod,
+  // adminUpdatePaymentMethod,
   createPaymentMethod,
   deletePaymentMethod,
   getPaymentMethod,
@@ -71,13 +71,14 @@ paymentMethodRouter.get(
   adminListPaymentMethods,
 );
 
-paymentMethodRouter.patch(
-  "/admin/payment-methods/:id",
-  authenticate,
-  requirePermission("users", "update"),
-  validate({ params: paymentMethodParamsSchema, body: adminUpdatePaymentMethodSchema }),
-  adminUpdatePaymentMethod,
-);
+// Payment method checks are off (see plans/PARKED_FEATURES.md).
+// paymentMethodRouter.patch(
+//   "/admin/payment-methods/:id",
+//   authenticate,
+//   requirePermission("users", "update"),
+//   validate({ params: paymentMethodParamsSchema, body: adminUpdatePaymentMethodSchema }),
+//   adminUpdatePaymentMethod,
+// );
 
 paymentMethodRouter.delete(
   "/admin/payment-methods/:id",

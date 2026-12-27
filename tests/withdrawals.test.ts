@@ -15,6 +15,7 @@ import {
 import { api, auth, expectStatus } from "./helpers/api.js";
 import { trackForCleanup } from "./helpers/cleanup.js";
 import * as data from "./helpers/data.js";
+import { setVerification } from "./helpers/paymentMethods.js";
 import {
   paystackTransfer,
   planTransfer,
@@ -143,12 +144,12 @@ describe("GET /riders/me/withdrawals/options", () => {
     );
     expect(byId.get(rider.accountId)).toMatchObject({ canWithdraw: true, reason: null, fee: 1 });
     expect(byId.get(other)).toMatchObject({
-      canWithdraw: false,
-      reason: "Our team has to verify this account before you can withdraw to it",
+      canWithdraw: true,
+      reason: null,
     });
     expect(byId.get(bank)).toMatchObject({
-      canWithdraw: false,
-      reason: "Our team has to verify this account before you can withdraw to it",
+      canWithdraw: true,
+      reason: null,
       fee: 8,
     });
     expect(JSON.stringify(res.body)).not.toContain(rider.phoneNumber);
@@ -231,23 +232,19 @@ describe("POST /riders/me/withdrawals", () => {
     expectStatus(await withdraw(rider, 10), 201);
   });
 
-  it("needs another account verified by staff first", async () => {
+  it("goes to any saved account at once, but not to one staff rejected", async () => {
     const rider = await newRider(50);
     const phoneNumber = `+233${data.ghanaPhoneNumber()}`;
     const other = await saveAccount(rider, { type: "mobile_money", network: "mtn", phoneNumber });
 
-    const refused = await withdraw(rider, 10, other);
-    expectStatus(refused, 409);
-    expect(refused.body.error).toMatch(/has to verify this account/);
-
-    await api
-      .patch(`/admin/payment-methods/${other}`)
-      .set(auth(staff.token))
-      .send({ verificationStatus: "verified" })
-      .expect(200);
     const res = await withdraw(rider, 10, other);
     expectStatus(res, 201);
     expect(res.body.data.status).toBe("paid");
+
+    await setVerification(other, "failed");
+    const refused = await withdraw(rider, 10, other);
+    expectStatus(refused, 409);
+    expect(refused.body.error).toMatch(/couldn't verify this account/);
   });
 
   it("refuses a frozen wallet", async () => {
@@ -501,11 +498,7 @@ describe("staff decisions", () => {
   it("won't approve one to an account staff rejected since", async () => {
     const rider = await newRider(500);
     const payout = await withdrawn(rider, 300);
-    await api
-      .patch(`/admin/payment-methods/${rider.accountId}`)
-      .set(auth(staff.token))
-      .send({ verificationStatus: "failed" })
-      .expect(200);
+    await setVerification(rider.accountId, "failed");
 
     const res = await decide(payout.id, "approve");
     expectStatus(res, 409);
