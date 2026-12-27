@@ -54,8 +54,10 @@ export const otpVerifyLimit = limitBy(byIdentifier, 10, { failuresOnly: true });
 export const passwordResetLimit = limitBy(byIdentifier, 10, { failuresOnly: true });
 export const passwordChangeLimit = limitBy(byUser, 5, { failuresOnly: true });
 
-// Every request counts — each top-up start or verify calls the payment gateway. Shared by both routes, per account.
+// Every request counts — each top-up start or check calls the payment gateway. While the rider approves a prompt on their
+// phone, the app checks every few seconds.
 export const walletPaymentLimit = limitBy(byUser, 60);
+export const walletPaymentCheckLimit = limitBy(byUser, 200);
 
 // Per account. Each start opens a payment at the gateway; the app may check one several times until it clears.
 export const tripPaymentLimit = limitBy(byUser, 30);

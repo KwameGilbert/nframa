@@ -238,8 +238,8 @@ export async function verifyTopUp(req: Request, res: Response) {
     throw AppError.notFound(`Top-up not found: ${reference}`);
   }
 
-  await settleAndAnnounce(req, topUp, ({ transaction }) => {
-    sendSuccess(res, "Top-up retrieved successfully", transaction);
+  await settleAndAnnounce(req, topUp, ({ transaction, declined }) => {
+    sendSuccess(res, "Top-up retrieved successfully", { ...transaction, declined: !!declined });
   });
 }
 

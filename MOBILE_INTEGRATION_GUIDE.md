@@ -885,6 +885,7 @@ Authorization: Bearer <accessToken>
 ```
 
 - `GET /payment-options` returns `items`, in the order to show them: `method`, `title`, `description` and `fields` (what else to send). Send the chosen `method` to `POST /wallet/topup` or `POST /trip-payments`. Skip a `method` your app doesn't know. With `prompt` there is no page to open: also send `paymentMethodId`, a saved mobile money number (`POST /payment-methods`) that is the number they sign in with or one staff verified, tell the payer to approve the request on their phone, and call the verify route every few seconds. An empty list means payments are off for now; paying from the wallet still works. A method that was switched off meanwhile answers `409` `This way of paying isn't available right now`: load the list again.
+- `POST /wallet/topup/{reference}/verify` answers with the top-up's `status` (`pending`, `success` or `failed`) and `declined`. `pending` with `declined: true` means the last attempt was refused: tell them, and offer to start a new top-up.
 - When you show the gateway's page inside the app, close it once it reaches an address ending in `/payments/return`, then call the verify route. Reaching it doesn't mean they paid.
 - `GET /banks` returns `items` (`code`, `name`), the banks money can be sent to. Send the chosen `code` as `bankCode` to `POST /payment-methods`; any other code answers `400`. `bankName` is no longer needed.
 
@@ -1865,6 +1866,8 @@ All limits are **per 15-minute window** and apply in addition to a generous per-
 | `GET /trips`, `GET /trips/available`                | 300 per account                                                          | Every request        |
 | `POST /trip-payments`                               | 30 per account                                                           | Every request        |
 | `POST /trip-payments/{reference}/verify`            | 200 per account                                                          | Every request        |
+| `POST /wallet/topup`                                | 60 per account                                                           | Every request        |
+| `POST /wallet/topup/{reference}/verify`             | 200 per account                                                          | Every request        |
 | `GET /payment-options`, `GET /banks`                | 1000 per IP                                                              | Every request        |
 | `POST /trips/{id}/accept`                           | 120 per account                                                          | Every request        |
 | `POST /trips/{id}/decline`                          | 120 per account                                                          | Every request        |

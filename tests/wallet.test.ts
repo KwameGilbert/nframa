@@ -346,7 +346,11 @@ describe("POST /wallet/topup/:reference/verify", () => {
     const declined = await api.post(`/wallet/topup/${reference}/verify`).set(auth(rider.token));
 
     expectStatus(declined, 200);
-    expect(declined.body.data).toMatchObject({ status: "pending", balanceAfter: null });
+    expect(declined.body.data).toMatchObject({
+      status: "pending",
+      balanceAfter: null,
+      declined: true,
+    });
 
     forcePaystackResult(reference, {});
     const [webhook, verified] = await Promise.all([
@@ -356,7 +360,11 @@ describe("POST /wallet/topup/:reference/verify", () => {
 
     expectStatus(webhook, 200);
     expectStatus(verified, 200);
-    expect(verified.body.data).toMatchObject({ status: "success", balanceAfter: 18 });
+    expect(verified.body.data).toMatchObject({
+      status: "success",
+      balanceAfter: 18,
+      declined: false,
+    });
     expect(await balanceOf(rider)).toBe(18);
     expect(await db("transactions").where({ userId: rider.userId })).toHaveLength(1);
   });

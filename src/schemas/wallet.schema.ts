@@ -179,6 +179,14 @@ export const transactionResponseSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 
+export const topUpCheckResponseSchema = transactionResponseSchema.extend({
+  declined: z.boolean().meta({
+    description:
+      "The last attempt was refused. The top-up stays pending, since a gateway's page can still be paid, but the app can say so and offer to start again",
+    example: false,
+  }),
+});
+
 export const transactionListResponseSchema = z.object({
   items: z
     .array(transactionResponseSchema)

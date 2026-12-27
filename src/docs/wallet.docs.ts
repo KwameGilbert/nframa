@@ -8,7 +8,7 @@ import {
   topUpResponseSchema,
   topUpSchema,
   transactionListResponseSchema,
-  transactionResponseSchema,
+  topUpCheckResponseSchema,
   walletResponseSchema,
 } from "../schemas/wallet.schema.js";
 
@@ -82,11 +82,11 @@ registry.registerPath({
   tags: ["Driver - Wallet", "Rider - Wallet"],
   summary: "Confirm one of my top-ups with the payment gateway (any signed-in user)",
   description:
-    "For the app to call when the rider returns from the checkout, in case the webhook is late. If the top-up is still pending, asks the gateway it was started on and credits the wallet when the payment succeeded for the recorded amount and currency (a mismatch, or a reversal, marks it failed). A declined or abandoned payment leaves it pending, since the rider can retry on the same checkout. Safe to call repeatedly: a top-up is credited once. Returns the transaction, which may still be pending. Top-up starts and verifies share a per-account rate limit.",
+    "For the app to call when the rider returns from the checkout, in case the webhook is late. If the top-up is still pending, asks the gateway it was started on and credits the wallet when the payment succeeded for the recorded amount and currency (a mismatch, or a reversal, marks it failed). A declined or abandoned payment leaves it pending, since the rider can retry on the same checkout. Safe to call repeatedly: a top-up is credited once. Returns the transaction, which may still be pending, with declined true when the last attempt was refused. Has its own per-account rate limit, higher than for starting one.",
   security: [{ bearerAuth: [] }],
   request: { params: topUpReferenceParamsSchema },
   responses: {
-    200: successResponse("Top-up retrieved successfully", transactionResponseSchema),
+    200: successResponse("Top-up retrieved successfully", topUpCheckResponseSchema),
     401: unauthorized,
     404: errorResponse(
       "No top-up of yours has this reference",
