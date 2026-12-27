@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { validate } from "../middlewares/validate.js";
 import { authenticate } from "../middlewares/authenticate.js";
-import { walletPaymentLimit } from "../middlewares/rateLimit.js";
+import { walletPaymentCheckLimit, walletPaymentLimit } from "../middlewares/rateLimit.js";
 import {
   listTransactionsQuerySchema,
   topUpReferenceParamsSchema,
@@ -39,7 +39,7 @@ walletRouter.post(
 walletRouter.post(
   "/wallet/topup/:reference/verify",
   authenticate,
-  walletPaymentLimit,
+  walletPaymentCheckLimit,
   validate({ params: topUpReferenceParamsSchema }),
   verifyTopUp,
 );
