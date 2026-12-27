@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 
-// Our reference for a payment or a payout. Lowercase letters and digits, at most 32 characters: every gateway takes that.
-export function newReference(kind: "nf" | "nfp"): string {
+// Our reference for a payment (nf), a payout (nfp) or money moved between our own accounts at a gateway (nfm). Lowercase letters and digits, at most 32 characters: every gateway takes that.
+export function newReference(kind: "nf" | "nfp" | "nfm"): string {
   return `${kind}${randomBytes(12).toString("hex")}`;
 }
 

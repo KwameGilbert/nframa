@@ -7,10 +7,13 @@ import {
   financeTransactionResponseSchema,
   financeWalletListResponseSchema,
   financeWalletParamsSchema,
+  gatewayBalancesResponseSchema,
+  gatewayTransferResponseSchema,
   listFinancePayoutsQuerySchema,
   listFinanceTransactionsQuerySchema,
   listFinanceWalletsQuerySchema,
   listWalletTransactionsQuerySchema,
+  moveGatewayMoneySchema,
 } from "../schemas/finance.schema.js";
 
 const common = {
@@ -119,5 +122,52 @@ registry.registerPath({
     400: errorResponse("A filter is invalid, or from is after to"),
     401: unauthorized,
     403: forbidden,
+  },
+});
+
+registry.registerPath({
+  ...common,
+  method: "get",
+  path: "/admin/finance/gateway-balances",
+  summary: "Get our balances at the payment gateway",
+  description:
+    "Our own money at the gateway in use. Hubtel keeps what payments bring in apart from what withdrawals are paid from: when the second runs out, every withdrawal fails. `balances` is null for a gateway with one balance (Paystack). Needs finance: read.",
+  responses: {
+    200: successResponse("Gateway balances retrieved successfully", gatewayBalancesResponseSchema),
+    401: unauthorized,
+    403: forbidden,
+    429: errorResponse("Too many requests"),
+    502: errorResponse(
+      "The gateway couldn't be asked",
+      "Couldn't read the balances at Hubtel, try again",
+    ),
+  },
+});
+
+registry.registerPath({
+  ...common,
+  method: "post",
+  path: "/admin/finance/gateway-transfers",
+  summary: "Move money to pay withdrawals from",
+  description:
+    "Moves collected money to the gateway balance withdrawals are paid from. On a 502 the money may have moved: read the balances before trying again. Needs finance: update.",
+  request: { body: { content: { "application/json": { schema: moveGatewayMoneySchema } } } },
+  responses: {
+    201: successResponse("Money moved successfully", gatewayTransferResponseSchema),
+    400: errorResponse("The amount isn't positive, or has more than 2 decimal places"),
+    401: unauthorized,
+    403: errorResponse(
+      "Missing permission: update on finance",
+      "Missing permission: update on finance",
+    ),
+    409: errorResponse(
+      "The gateway refused, or keeps everything in one balance",
+      "Paystack keeps everything in one balance: there's nothing to move",
+    ),
+    429: errorResponse("Too many requests"),
+    502: errorResponse(
+      "No clear answer from the gateway",
+      "Hubtel gave no clear answer. Look at both balances before trying again: the money may have moved",
+    ),
   },
 });

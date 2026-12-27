@@ -74,6 +74,11 @@ beforeAll(async () => {
   ]);
 });
 
+// Saving is limited per person, so the groups below don't all share one.
+async function newRider() {
+  rider = await signUpByPhone("rider");
+}
+
 describe("POST /payment-methods", () => {
   it("saves a card from its description and returns it pending, without any internals", async () => {
     const res = await api
@@ -282,6 +287,8 @@ describe("reading my payment methods", () => {
 });
 
 describe("PATCH /payment-methods/:id", () => {
+  beforeAll(newRider);
+
   it("renames", async () => {
     const method = await save(rider, card());
 
@@ -377,6 +384,8 @@ describe("DELETE /payment-methods/:id", () => {
 });
 
 describe("staff payment method routes", () => {
+  beforeAll(newRider);
+
   it("lists everyone's with masked numbers, filtered, for users: read", async () => {
     const phoneNumber = `+233${data.ghanaPhoneNumber()}`;
     const method = await save(driver, momo({ phoneNumber }));

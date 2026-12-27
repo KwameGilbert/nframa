@@ -4,6 +4,8 @@ import { createLogger } from "../config/logger.js";
 import { hubtelCallbackSchema } from "../schemas/wallet.schema.js";
 import { AppError } from "../utils/AppError.js";
 import type {
+  AccountToLookUp,
+  GatewayBalances,
   PaymentCheck,
   PaymentProvider,
   PaymentWebhook,
@@ -95,6 +97,7 @@ const isUnknownReference = ({ httpStatus, code }: Answer<unknown>) =>
   httpStatus === 404 || (httpStatus < 500 && code === HUBTEL.VALIDATION_CODE);
 
 const inCedis = (pesewas: number) => pesewas / 100;
+const inPesewas = (cedis: number) => Math.round(cedis * 100);
 
 // International, without the plus.
 const msisdn = (phoneNumber: unknown) => String(phoneNumber).replace(/^\+/, "");
@@ -183,7 +186,7 @@ async function checkPayment(reference: string): Promise<PaymentCheck> {
   );
   const { status, amount, currencyCode } = answer.data ?? {};
   const result = {
-    amountPesewas: Math.round((amount ?? 0) * 100),
+    amountPesewas: inPesewas(amount ?? 0),
     currency: currencyCode || constants.payments.CURRENCY,
   };
   if (answer.code === HUBTEL.DONE_CODE) {
@@ -236,6 +239,11 @@ async function startTransfer(input: StartTransferInput): Promise<TransferCheck> 
     });
   }
 
+  return readSending(answer);
+}
+
+// What became of money we asked it to send. Throws when it doesn't say.
+function readSending(answer: Answer<unknown>): TransferCheck {
   if (answer.code === HUBTEL.DONE_CODE) return { status: "success" };
   if (answer.code === HUBTEL.PENDING_CODE) return { status: "pending" };
   if (isRefused(answer)) return { status: "failed", reason: describe(answer) };
@@ -261,6 +269,71 @@ async function checkTransfer(reference: string): Promise<TransferCheck> {
   // Not proof that it was never sent, so it's not notFound: staff decide.
   if (isUnknownReference(answer)) return { status: "unknown" };
   throw new Error(describe(answer));
+}
+
+async function lookUpName({ type, details }: AccountToLookUp): Promise<string | null> {
+  const merchant = `/v2/merchantaccount/merchants/${settings().collectionAccount}`;
+  let path;
+  if (type === "mobile_money") {
+    const query = new URLSearchParams({
+      channel: HUBTEL.NETWORK_CHANNELS[String(details.network)] ?? "",
+      customerMsisdn: msisdn(details.phoneNumber),
+    });
+    path = `${merchant}/mobilemoney/verify?${query}`;
+  } else {
+    const bankCode = findBank(details)?.codes.hubtel;
+    if (!bankCode) return null;
+    path = `${merchant}/bank/verify/${bankCode}/${encodeURIComponent(String(details.accountNumber))}`;
+  }
+  const answer = await call<{ name?: string | null; isRegistered?: boolean }>(
+    HUBTEL.SERVICES.NAMES,
+    path,
+  );
+  if (answer.code === HUBTEL.DONE_CODE) {
+    return (answer.data?.isRegistered !== false && answer.data?.name?.trim()) || null;
+  }
+  if (answer.httpStatus < 500 && HUBTEL.UNKNOWN_NAME_CODES.includes(answer.code ?? "")) return null;
+  throw new Error(describe(answer));
+}
+
+async function balanceAt(path: string): Promise<number> {
+  const answer = await call<{ amount?: number }>(
+    HUBTEL.SERVICES.BALANCES,
+    `/api/inter-transfers/${path}`,
+  );
+  if (answer.code !== HUBTEL.DONE_CODE || typeof answer.data?.amount !== "number") {
+    throw new Error(describe(answer));
+  }
+  return inPesewas(answer.data.amount);
+}
+
+async function getBalances(): Promise<GatewayBalances> {
+  const { collectionAccount, disbursementAccount } = settings();
+  const [collectedPesewas, forWithdrawalsPesewas] = await Promise.all([
+    balanceAt(collectionAccount),
+    balanceAt(`prepaid/${disbursementAccount}`),
+  ]);
+  return { collectedPesewas, forWithdrawalsPesewas };
+}
+
+async function moveToWithdrawals({
+  reference,
+  amountPesewas,
+}: {
+  reference: string;
+  amountPesewas: number;
+}): Promise<TransferCheck> {
+  warnAboutSandbox("transfer");
+  const { collectionAccount, disbursementAccount, callbackUrl } = settings();
+  return readSending(
+    await call(HUBTEL.SERVICES.BALANCES, `/api/inter-transfers/${collectionAccount}`, {
+      Amount: inCedis(amountPesewas),
+      Description: "Nframa money for withdrawals",
+      ClientReference: reference,
+      DestinationAccountNumber: disbursementAccount,
+      PrimaryCallbackUrl: callbackUrl,
+    }),
+  );
 }
 
 // Hubtel doesn't sign its callbacks, so one is only a hint to go and ask Hubtel itself.
@@ -295,5 +368,8 @@ export const hubtelProvider: PaymentProvider = {
   checkPayment,
   startTransfer,
   checkTransfer,
+  lookUpName,
+  getBalances,
+  moveToWithdrawals,
   readWebhook,
 };

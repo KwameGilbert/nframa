@@ -98,6 +98,18 @@ export const listFinancePayoutsQuerySchema = z
 
 export type ListFinancePayoutsQuery = z.infer<typeof listFinancePayoutsQuerySchema>;
 
+export const moveGatewayMoneySchema = z.strictObject({
+  amount: z
+    .number()
+    .positive()
+    .refine((amount) => Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-6, {
+      message: "Amount must have at most 2 decimal places",
+    })
+    .meta({ description: "GHS to move, at most 2 decimal places", example: 1000 }),
+});
+
+export type MoveGatewayMoneyInput = z.infer<typeof moveGatewayMoneySchema>;
+
 // Responses (docs only — see CLAUDE.md "API docs").
 
 const paginationSchema = z.object({
@@ -237,6 +249,32 @@ export const financePayoutListResponseSchema = z.object({
   totals: z
     .object({ amount: moneySchema })
     .meta({ description: "Over every page of the filtered set" }),
+});
+
+export const gatewayBalancesResponseSchema = z.object({
+  provider: z.string().meta({ example: "hubtel" }),
+  label: z.string().meta({ description: "The gateway's name to show", example: "Hubtel" }),
+  balances: z
+    .object({
+      collected: moneySchema.meta({ description: "Where payments arrive", example: 3200 }),
+      forWithdrawals: moneySchema.meta({
+        description:
+          "What withdrawals and their fees are paid from. When it runs out, they all fail",
+        example: 420,
+      }),
+      lowLimit: moneySchema.meta({ description: "The finance.lowGatewayBalance setting" }),
+      isLow: z.boolean().meta({ description: "forWithdrawals is below lowLimit" }),
+    })
+    .nullable()
+    .meta({ description: "null for a gateway that keeps everything in one balance (Paystack)" }),
+});
+
+export const gatewayTransferResponseSchema = z.object({
+  reference: z.string().meta({ example: "nfm3f9a1c0b7d2e4a6f8b1c2d3e" }),
+  amount: moneySchema,
+  status: z.enum(["success", "pending"]).meta({
+    description: "pending: accepted, and arriving shortly. Read the balances again",
+  }),
 });
 
 export type FinanceOverview = z.infer<typeof financeOverviewResponseSchema>;

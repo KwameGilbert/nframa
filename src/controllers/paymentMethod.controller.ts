@@ -4,8 +4,11 @@ import { paymentMethodModel, type PaymentMethod } from "../models/paymentMethod.
 import { logActivity } from "../services/activityLog.service.js";
 import { sendPaymentMethodReviewEmail } from "../services/email.service.js";
 import { notifyPaymentMethod } from "../services/notificationEvents.service.js";
+import { registeredNameOf } from "../services/payment.service.js";
+import { userModel } from "../models/user.model.js";
 import { AppError } from "../utils/AppError.js";
 import { mask, maskedDetails } from "../utils/paymentDetails.js";
+import { isSameName } from "../utils/personName.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
 import type {
   AdminListPaymentMethodsQuery,
@@ -76,6 +79,33 @@ export function paymentMethodView(method: PaymentMethod) {
   };
 }
 
+// The same with who the gateway says it belongs to. Never for the person who saved it: they could use the app to find
+// out who owns any number.
+function staffPaymentMethodView(method: PaymentMethod) {
+  return {
+    ...paymentMethodView(method),
+    registeredName: method.registeredName,
+    verifiedByName: method.verifiedByName,
+  };
+}
+
+// Verifies an account whose registered name is plainly the person's own. Any other answer, or none, leaves it for
+// staff, who see both names. The account name they typed isn't used: it proves nothing.
+async function checkRegisteredName(method: PaymentMethod): Promise<PaymentMethod> {
+  if (method.type === "card") return method;
+  const [user, name] = await Promise.all([
+    userModel.findById(method.userId),
+    registeredNameOf({ type: method.type, details: method.metadata }),
+  ]);
+  if (!name) return method;
+  const named = await paymentMethodModel.setRegisteredName(method.id, name);
+  const verified =
+    named &&
+    isSameName(name, user?.fullName ?? "") &&
+    (await paymentMethodModel.setVerification(method.id, "verified", { byName: true }));
+  return verified || named || method;
+}
+
 export async function createPaymentMethod(req: Request, res: Response) {
   const userId = callerId(req);
   const role = req.auth?.role;
@@ -84,12 +114,13 @@ export async function createPaymentMethod(req: Request, res: Response) {
   }
 
   const input = req.validated.body as CreatePaymentMethodInput;
-  const method = await paymentMethodModel.createMethod({
+  const saved = await paymentMethodModel.createMethod({
     userId,
     userRole: role,
     type: input.type,
     ...summarize(input),
   });
+  const method = await checkRegisteredName(saved);
 
   sendCreated(res, "Payment method saved successfully", paymentMethodView(method));
 
@@ -165,9 +196,13 @@ export async function deletePaymentMethod(req: Request, res: Response) {
   const { id } = req.validated.params as { id: string };
 
   const existing = await paymentMethodModel.findOwned(id, callerId(req));
-  // Soft delete, disabled for now in favour of a hard delete:
-  // if (!existing || !(await paymentMethodModel.deactivate(id))) {
-  if (!existing || !(await paymentMethodModel.remove(id))) {
+  // One staff rejected is kept, hidden: removing it and saving it again must not undo their decision.
+  const removed =
+    existing &&
+    (existing.verificationStatus === "failed"
+      ? await paymentMethodModel.deactivate(id)
+      : await paymentMethodModel.remove(id));
+  if (!removed) {
     throw notFound(id);
   }
 
@@ -187,7 +222,7 @@ export async function adminListPaymentMethods(req: Request, res: Response) {
   const { items, totalItems } = await paymentMethodModel.adminList(query);
 
   sendSuccess(res, "Payment methods retrieved successfully", {
-    items: items.map(paymentMethodView),
+    items: items.map(staffPaymentMethodView),
     pagination: {
       page: query.page,
       limit: query.limit,
@@ -197,7 +232,7 @@ export async function adminListPaymentMethods(req: Request, res: Response) {
   });
 }
 
-// Until the payment provider verifies methods itself, staff do.
+// For the accounts whose name the gateway didn't match, or couldn't look up.
 export async function adminUpdatePaymentMethod(req: Request, res: Response) {
   const { id } = req.validated.params as { id: string };
   const { verificationStatus } = req.validated.body as AdminUpdatePaymentMethodInput;
@@ -212,7 +247,7 @@ export async function adminUpdatePaymentMethod(req: Request, res: Response) {
     throw notFound(id);
   }
 
-  sendSuccess(res, "Payment method updated successfully", paymentMethodView(updated));
+  sendSuccess(res, "Payment method updated successfully", staffPaymentMethodView(updated));
 
   if (verificationStatus !== "pending" && existing.verificationStatus !== verificationStatus) {
     void sendPaymentMethodReviewEmail(updated.userId, updated.displayName, verificationStatus);
@@ -227,8 +262,8 @@ export async function adminUpdatePaymentMethod(req: Request, res: Response) {
     action: "paymentMethod.setVerification",
     description: `Set a payment method to ${verificationStatus}`,
     targetId: id,
-    before: paymentMethodView(existing),
-    after: paymentMethodView(updated),
+    before: staffPaymentMethodView(existing),
+    after: staffPaymentMethodView(updated),
   });
 }
 

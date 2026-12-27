@@ -201,6 +201,13 @@ export const TRIP_SETTINGS = {
     description:
       "Hours a driver's trip earning or tip is held as pending before it can be withdrawn",
   },
+  "finance.lowGatewayBalance": {
+    type: "number",
+    min: 0,
+    default: 500,
+    description:
+      "Warn staff on the finance page when the gateway balance that withdrawals are paid from drops below this, in GHS",
+  },
   "wallet.autoWithdrawalLimit": {
     type: "number",
     min: 0,

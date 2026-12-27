@@ -107,9 +107,10 @@ export const adminListPaymentMethodsQuerySchema = z.object({
 export type AdminListPaymentMethodsQuery = z.infer<typeof adminListPaymentMethodsQuerySchema>;
 
 export const adminUpdatePaymentMethodSchema = z.strictObject({
-  verificationStatus: z
-    .enum(VERIFICATION_STATUSES)
-    .meta({ description: "Set by staff until provider verification is integrated" }),
+  verificationStatus: z.enum(VERIFICATION_STATUSES).meta({
+    description:
+      "Set by staff. An account whose registered name matches the person's is already verified",
+  }),
 });
 
 export type AdminUpdatePaymentMethodInput = z.infer<typeof adminUpdatePaymentMethodSchema>;
@@ -134,12 +135,23 @@ export const paymentMethodResponseSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 
+export const staffPaymentMethodResponseSchema = paymentMethodResponseSchema.extend({
+  registeredName: z.string().nullable().meta({
+    description:
+      "Who the account belongs to according to the payment gateway, to compare with the person's own name. null when it couldn't say. Never tell the person",
+    example: "AMA SERWAA MENSAH",
+  }),
+  verifiedByName: z.boolean().meta({
+    description: "Verified automatically because the names match, not by staff",
+  }),
+});
+
 export const paymentMethodListResponseSchema = z.object({
   items: z.array(paymentMethodResponseSchema),
 });
 
 export const paymentMethodPageResponseSchema = z.object({
-  items: z.array(paymentMethodResponseSchema),
+  items: z.array(staffPaymentMethodResponseSchema),
   pagination: z.object({
     page: z.number().int(),
     limit: z.number().int(),

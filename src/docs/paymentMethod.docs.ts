@@ -8,6 +8,7 @@ import {
   paymentMethodPageResponseSchema,
   paymentMethodParamsSchema,
   paymentMethodResponseSchema,
+  staffPaymentMethodResponseSchema,
   updatePaymentMethodSchema,
 } from "../schemas/paymentMethod.schema.js";
 
@@ -22,7 +23,7 @@ registry.registerPath({
   tags: ["Driver - Payment Methods", "Rider - Payment Methods"],
   summary: "Save a payment method",
   description:
-    "Riders and drivers save a card, a mobile money number or a bank account (bankCode from GET /banks; any other answers `400`). Cards are only described (brand, last four digits, expiry) — never send a full card number or CVV, they're refused. It starts as `pending`; staff verify it for now, and the payment provider will once charging is integrated. Full numbers are stored but never returned: responses show them masked to the last four digits. Details can't be edited — remove it and save a new one, which has to be verified again. Saving the same one twice answers `409`.",
+    "Riders and drivers save a card, a mobile money number or a bank account (bankCode from GET /banks; any other answers `400`). Cards are only described (brand, last four digits, expiry) — never send a full card number or CVV, they're refused. Where the payment gateway can look accounts up (Hubtel), a number or bank account registered to the name on your profile comes back `verified`; anything else is `pending` until staff verify it, so read `verificationStatus` in the answer. Full numbers are stored but never returned: responses show them masked to the last four digits. Details can't be edited — remove it and save a new one, which has to be verified again. Saving the same one twice answers `409`.",
   request: { body: { content: { "application/json": { schema: createPaymentMethodSchema } } } },
   responses: {
     201: successResponse("Payment method saved successfully", paymentMethodResponseSchema),
@@ -85,7 +86,8 @@ registry.registerPath({
   path: "/payment-methods/{id}",
   tags: ["Driver - Payment Methods", "Rider - Payment Methods"],
   summary: "Remove a payment method",
-  description: "Permanently deletes the record. A payout method that uses it is removed too.",
+  description:
+    "Deletes the record, except that one staff rejected is kept out of sight, so saving it again always goes back to staff. A payout method that uses it is removed too.",
   request: { params: paymentMethodParamsSchema },
   responses: {
     200: successResponse("Payment method removed successfully"),
@@ -98,7 +100,8 @@ registry.registerPath({
   path: "/admin/payment-methods",
   tags: ["Admin - Payment Methods"],
   summary: "List everyone's payment methods",
-  description: "Needs users: read. Numbers are masked here too.",
+  description:
+    "Needs users: read. Numbers are masked here too. `registeredName` is who the payment gateway says the account belongs to, for staff only.",
   request: { query: adminListPaymentMethodsQuerySchema },
   responses: {
     200: successResponse("Payment methods retrieved successfully", paymentMethodPageResponseSchema),
@@ -111,13 +114,13 @@ registry.registerPath({
   tags: ["Admin - Payment Methods"],
   summary: "Verify, reject or reset a payment method",
   description:
-    "Needs users: update. `verified` makes it the person's primary if they have none; anything else clears its primary flag.",
+    "Needs users: update. `verified` makes it the person's primary if they have none; anything else clears its primary flag. Verifying a mobile money number also lets its owner be asked to pay on it, which a name match alone doesn't.",
   request: {
     params: paymentMethodParamsSchema,
     body: { content: { "application/json": { schema: adminUpdatePaymentMethodSchema } } },
   },
   responses: {
-    200: successResponse("Payment method updated successfully", paymentMethodResponseSchema),
+    200: successResponse("Payment method updated successfully", staffPaymentMethodResponseSchema),
     404: NOT_FOUND,
   },
 });

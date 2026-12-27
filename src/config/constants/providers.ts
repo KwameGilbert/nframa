@@ -28,12 +28,16 @@ export const HUBTEL = {
     PAYMENT_STATUS: "api-txnstatus",
     PAYOUT: "smp",
     PAYOUT_STATUS: "smrsc",
+    NAMES: "rnv",
+    BALANCES: "trnf",
   },
   TIMEOUT_MS: 10 * SECOND_MS,
   DONE_CODE: "0000",
   PENDING_CODE: "0001",
   FAILED_CODE: "2001",
   VALIDATION_CODE: "4000",
+  // What a name lookup answers for an account it doesn't know: 2001, 3000 or 4000.
+  UNKNOWN_NAME_CODES: ["2001", "3000", "4000"] as string[],
   // Certain refusals: nothing was charged or sent. 5000 isn't one, as Hubtel doesn't say what it means for the money.
   REFUSED_CODES: ["2001", "3050", "4000", "4030", "4070", "4075", "4101", "4103"] as string[],
   // The names it has for the networks we take: Telecel (once Vodafone) and AirtelTigo (once Tigo) kept their old ones.

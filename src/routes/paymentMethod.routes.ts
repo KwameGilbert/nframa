@@ -2,6 +2,7 @@ import { Router } from "express";
 import { validate } from "../middlewares/validate.js";
 import { authenticate } from "../middlewares/authenticate.js";
 import { requirePermission } from "../middlewares/authorize.js";
+import { paymentMethodSaveLimit, payoutIpLimit } from "../middlewares/rateLimit.js";
 import {
   adminListPaymentMethodsQuerySchema,
   adminUpdatePaymentMethodSchema,
@@ -26,7 +27,9 @@ export const paymentMethodRouter = Router();
 // A person's own payment methods: the controller only ever looks at the caller's rows.
 paymentMethodRouter.post(
   "/payment-methods",
+  payoutIpLimit,
   authenticate,
+  paymentMethodSaveLimit,
   validate({ body: createPaymentMethodSchema }),
   createPaymentMethod,
 );
