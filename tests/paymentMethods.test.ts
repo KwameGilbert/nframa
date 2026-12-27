@@ -6,6 +6,7 @@ import { api, auth, expectStatus } from "./helpers/api.js";
 import { createSignedInAdmin, loginAsSuperAdmin, signUpByPhone } from "./helpers/actors.js";
 import { REQUEST_ID_PREFIX, trackForCleanup } from "./helpers/cleanup.js";
 import * as data from "./helpers/data.js";
+import { setVerification } from "./helpers/paymentMethods.js";
 
 let superAdmin: Awaited<ReturnType<typeof loginAsSuperAdmin>>;
 let manager: Awaited<ReturnType<typeof createSignedInAdmin>>; // users: create, read, update, delete
@@ -48,9 +49,16 @@ async function save(owner: { token: string }, body: Body = momo()) {
   const res = await api.post("/payment-methods").set(auth(owner.token)).send(body);
   expectStatus(res, 201);
   trackForCleanup("paymentMethods", { id: res.body.data.id });
-  return res.body.data as { id: string; userId: string; isPrimary: boolean; displayName: string };
+  return res.body.data as {
+    id: string;
+    userId: string;
+    isPrimary: boolean;
+    displayName: string;
+    verificationStatus: string;
+  };
 }
 
+// Payment method checks are off: only the skipped tests at the end use this.
 async function verify(id: string, status = "verified") {
   const res = await api
     .patch(`/admin/payment-methods/${id}`)
@@ -80,7 +88,7 @@ async function newRider() {
 }
 
 describe("POST /payment-methods", () => {
-  it("saves a card from its description and returns it pending, without any internals", async () => {
+  it("saves a card from its description and returns it verified, without any internals", async () => {
     const res = await api
       .post("/payment-methods")
       .set(auth(rider.token))
@@ -94,10 +102,10 @@ describe("POST /payment-methods", () => {
       type: "card",
       displayName: "Visa ending 4242",
       details: { brand: "Visa", lastFourDigits: "4242", expiryMonth: 12, expiryYear: 2030 },
-      verificationStatus: "pending",
-      verifiedAt: null,
-      isPrimary: false,
+      verificationStatus: "verified",
+      isPrimary: true,
     });
+    expect(res.body.data.verifiedAt).not.toBeNull();
     for (const internal of [
       "metadata",
       "tokenizedReference",
@@ -139,6 +147,31 @@ describe("POST /payment-methods", () => {
     });
     expect(JSON.stringify(momoRes.body)).not.toContain(phoneNumber);
     expect(JSON.stringify(bankRes.body)).not.toContain(accountNumber);
+  });
+
+  it("verifies every kind at once, with only the first one primary", async () => {
+    const owner = await signUpByPhone("driver");
+    const saved = [await save(owner, momo()), await save(owner, bank()), await save(owner, card())];
+
+    for (const method of saved) expect(method.verificationStatus).toBe("verified");
+    expect(saved.map((method) => method.isPrimary)).toEqual([true, false, false]);
+  });
+
+  it("keeps one primary when several are saved at the same moment", async () => {
+    const owner = await signUpByPhone("rider");
+    const saved = await Promise.all([1, 2, 3, 4].map(() => save(owner, momo())));
+
+    expect(saved.filter((method) => method.isPrimary)).toHaveLength(1);
+  });
+
+  it("verifies one again that staff had rejected, once it's removed and saved again", async () => {
+    const owner = await signUpByPhone("rider");
+    const body = momo();
+    const first = await save(owner, body);
+    await setVerification(first.id, "failed");
+    await api.delete(`/payment-methods/${first.id}`).set(auth(owner.token)).expect(200);
+
+    expect((await save(owner, body)).verificationStatus).toBe("verified");
   });
 
   it("uses the label the person gave", async () => {
@@ -238,9 +271,14 @@ describe("POST /payment-methods", () => {
 
 describe("reading my payment methods", () => {
   it("lists only my own, optionally by verification", async () => {
-    const pending = await save(otherRider, card());
     const verified = await save(otherRider, bank());
-    await verify(verified.id);
+    await api
+      .patch(`/payment-methods/${verified.id}`)
+      .set(auth(otherRider.token))
+      .send({ isPrimary: true })
+      .expect(200);
+    const pending = await save(otherRider, card());
+    await setVerification(pending.id, "pending");
     const mine = await save(rider, card());
 
     const all = await api.get("/payment-methods").set(auth(otherRider.token));
@@ -303,6 +341,7 @@ describe("PATCH /payment-methods/:id", () => {
 
   it("refuses to make an unverified method the primary one", async () => {
     const method = await save(rider, card());
+    await setVerification(method.id, "failed");
 
     const res = await api
       .patch(`/payment-methods/${method.id}`)
@@ -315,10 +354,8 @@ describe("PATCH /payment-methods/:id", () => {
 
   it("moves the primary between verified methods, keeping exactly one", async () => {
     const owner = await signUpByPhone("rider");
-    const first = await save(owner, card());
+    await save(owner, card());
     const second = await save(owner, card());
-    await verify(first.id);
-    await verify(second.id);
 
     const res = await api
       .patch(`/payment-methods/${second.id}`)
@@ -392,7 +429,7 @@ describe("staff payment method routes", () => {
 
     const res = await api
       .get(
-        `/admin/payment-methods?userId=${driver.userId}&userRole=driver&verificationStatus=pending`,
+        `/admin/payment-methods?userId=${driver.userId}&userRole=driver&verificationStatus=verified`,
       )
       .set(auth(reader.token));
 
@@ -408,6 +445,36 @@ describe("staff payment method routes", () => {
     expect(JSON.stringify(res.body)).not.toContain(phoneNumber);
   });
 
+  it("has no review route while payment method checks are off", async () => {
+    const method = await save(rider, card());
+    const res = await api
+      .patch(`/admin/payment-methods/${method.id}`)
+      .set(auth(manager.token))
+      .send({ verificationStatus: "failed" });
+
+    expectStatus(res, 404);
+  });
+
+  it("shows who an older one is registered to, to staff only", async () => {
+    const method = await save(rider, card());
+    await db("paymentMethods").where({ id: method.id }).update({ registeredName: "KOFI BOATENG" });
+
+    const mine = await Promise.all([
+      api.get("/payment-methods").set(auth(rider.token)),
+      api.get(`/payment-methods/${method.id}`).set(auth(rider.token)),
+    ]);
+    const staff = await api
+      .get(`/admin/payment-methods?userId=${rider.userId}`)
+      .set(auth(reader.token));
+
+    for (const res of mine) {
+      expectStatus(res, 200);
+      expect(JSON.stringify(res.body)).not.toMatch(/boateng|registeredName|verifiedByName/i);
+    }
+    const seen = staff.body.data.items.find((m: { id: string }) => m.id === method.id);
+    expect(seen.registeredName).toBe("KOFI BOATENG");
+  });
+
   it("is closed to admins without users access and to riders", async () => {
     const asOutsider = await api.get("/admin/payment-methods").set(auth(outsider.token));
     const asRider = await api.get("/admin/payment-methods").set(auth(rider.token));
@@ -416,7 +483,7 @@ describe("staff payment method routes", () => {
     expectStatus(asRider, 403);
   });
 
-  it("verifies, making it the primary if there is none, and unverifying clears that", async () => {
+  it.skip("verifies, making it the primary if there is none, and unverifying clears that", async () => {
     const owner = await signUpByPhone("driver");
     const method = await save(owner, momo());
 
@@ -432,7 +499,7 @@ describe("staff payment method routes", () => {
     });
   });
 
-  it("only makes the first verified method primary", async () => {
+  it.skip("only makes the first verified method primary", async () => {
     const owner = await signUpByPhone("driver");
     const first = await save(owner, momo());
     const second = await save(owner, bank());
@@ -444,13 +511,9 @@ describe("staff payment method routes", () => {
     expect(b.isPrimary).toBe(false);
   });
 
-  it("needs users: update to verify and users: delete to remove", async () => {
+  it("needs users: delete to remove", async () => {
     const method = await save(rider, card());
 
-    const verifyDenied = await api
-      .patch(`/admin/payment-methods/${method.id}`)
-      .set(auth(reader.token))
-      .send({ verificationStatus: "verified" });
     const deleteDenied = await api
       .delete(`/admin/payment-methods/${method.id}`)
       .set(auth(reader.token));
@@ -459,13 +522,12 @@ describe("staff payment method routes", () => {
       .set(auth(manager.token));
     const gone = await api.delete(`/admin/payment-methods/${method.id}`).set(auth(manager.token));
 
-    expectStatus(verifyDenied, 403);
     expectStatus(deleteDenied, 403);
     expectStatus(removed, 200);
     expectStatus(gone, 404);
   });
 
-  it("refuses an unknown status or extra fields, and 404s an unknown method", async () => {
+  it.skip("refuses an unknown status or extra fields, and 404s an unknown method", async () => {
     const method = await save(rider, card());
 
     const status = await api
@@ -486,7 +548,7 @@ describe("staff payment method routes", () => {
     expectStatus(missing, 404);
   });
 
-  it("records who verified it, before and after", async () => {
+  it.skip("records who verified it, before and after", async () => {
     const method = await save(rider, card());
     await verify(method.id);
 

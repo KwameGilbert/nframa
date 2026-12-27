@@ -100,8 +100,8 @@ export const supportMessageLimit = limitBy(byUser, 120);
 export const payoutIpLimit = limitBy(byIp, 1000);
 // Per IP, checked before the token is, like payoutIpLimit. The ways to pay and the bank list: a flood guard.
 export const paymentListIpLimit = limitBy(byIp, 1000);
-// Per account. Each saved account is looked up at the gateway: well above realistic use. A verified answer
-// confirms the name on the person's profile, so this also slows down guessing who owns a number.
+// Per account. Well above realistic use. Saved accounts can be anybody's while payment method checks are off, so this
+// also slows down collecting strangers' numbers. With them on, each one is looked up at the gateway.
 export const paymentMethodSaveLimit = limitBy(byUser, 20);
 // Per account. Staff reading the balances at the gateway, or moving money between them: each one calls it.
 export const gatewayBalanceLimit = limitBy(byUser, 60);

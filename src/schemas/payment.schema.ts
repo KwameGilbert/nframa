@@ -16,8 +16,7 @@ export const paymentWaySchema = z.enum(PAYMENT_WAYS).default("page").meta({
 export const payingFields = {
   method: paymentWaySchema,
   paymentMethodId: z.uuid().optional().meta({
-    description:
-      "For prompt: your saved mobile money number to send the request to. It must be the number you sign in with, or one staff verified",
+    description: "For prompt: your saved mobile money number to send the request to",
   }),
 };
 

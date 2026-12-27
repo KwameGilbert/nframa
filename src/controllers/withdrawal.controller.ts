@@ -48,7 +48,7 @@ function blockedReason(method: PaymentMethod, user: User): string | null {
   }
   return isOwnNumber(method, user)
     ? null
-    : "Our team has to verify this account before you can withdraw to it";
+    : "This account isn't verified. Remove it and save it again";
 }
 
 export async function getWithdrawalOptions(req: Request, res: Response) {

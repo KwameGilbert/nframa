@@ -6,9 +6,9 @@ import { api, auth, expectStatus } from "./helpers/api.js";
 import { createSignedInAdmin, loginAsSuperAdmin, signUpByPhone } from "./helpers/actors.js";
 import { REQUEST_ID_PREFIX, trackForCleanup } from "./helpers/cleanup.js";
 import * as data from "./helpers/data.js";
+import { setVerification } from "./helpers/paymentMethods.js";
 
 let superAdmin: Awaited<ReturnType<typeof loginAsSuperAdmin>>;
-let verifier: Awaited<ReturnType<typeof createSignedInAdmin>>; // users: update
 let payoutsAdmin: Awaited<ReturnType<typeof createSignedInAdmin>>; // payouts: read, update
 let payoutsReader: Awaited<ReturnType<typeof createSignedInAdmin>>; // payouts: read
 let usersOnly: Awaited<ReturnType<typeof createSignedInAdmin>>; // users: everything, no payouts
@@ -40,19 +40,13 @@ const cardBody = () => ({
   expiryYear: 2030,
 });
 
-// A payment method the owner has saved, optionally already verified by staff.
+// A payment method the owner has saved, verified as it is saved unless told otherwise.
 async function paymentMethod(owner: { token: string }, body: object = momoBody(), verified = true) {
   const res = await api.post("/payment-methods").set(auth(owner.token)).send(body);
   expectStatus(res, 201);
   const id = res.body.data.id as string;
   trackForCleanup("paymentMethods", { id });
-  if (verified) {
-    await api
-      .patch(`/admin/payment-methods/${id}`)
-      .set(auth(verifier.token))
-      .send({ verificationStatus: "verified" })
-      .expect(200);
-  }
+  if (!verified) await setVerification(id, "pending");
   return id;
 }
 
@@ -77,18 +71,16 @@ async function freshDriver() {
 
 beforeAll(async () => {
   superAdmin = await loginAsSuperAdmin();
-  [verifier, payoutsAdmin, payoutsReader, usersOnly, driver, otherDriver, rider] =
-    await Promise.all([
-      createSignedInAdmin(superAdmin.token, { users: { update: true } }),
-      createSignedInAdmin(superAdmin.token, { payouts: { read: true, update: true } }),
-      createSignedInAdmin(superAdmin.token, { payouts: { read: true } }),
-      createSignedInAdmin(superAdmin.token, {
-        users: { create: true, read: true, update: true, delete: true },
-      }),
-      signUpByPhone("driver"),
-      signUpByPhone("driver"),
-      signUpByPhone("rider"),
-    ]);
+  [payoutsAdmin, payoutsReader, usersOnly, driver, otherDriver, rider] = await Promise.all([
+    createSignedInAdmin(superAdmin.token, { payouts: { read: true, update: true } }),
+    createSignedInAdmin(superAdmin.token, { payouts: { read: true } }),
+    createSignedInAdmin(superAdmin.token, {
+      users: { create: true, read: true, update: true, delete: true },
+    }),
+    signUpByPhone("driver"),
+    signUpByPhone("driver"),
+    signUpByPhone("rider"),
+  ]);
 });
 
 describe("POST /payout-methods", () => {
@@ -153,7 +145,7 @@ describe("POST /payout-methods", () => {
       .send({ paymentMethodId: id });
 
     expectStatus(res, 409);
-    expect(res.body.error).toBe("Verify this payment method before using it for payouts");
+    expect(res.body.error).toBe("This payment method isn't verified. Remove it and save it again");
   });
 
   it("refuses a card", async () => {
@@ -286,11 +278,7 @@ describe("PATCH /payout-methods/:id", () => {
     await addPayoutMethod(owner, firstPayment);
     const secondPayment = await paymentMethod(owner, bankBody());
     const second = await addPayoutMethod(owner, secondPayment);
-    await api
-      .patch(`/admin/payment-methods/${secondPayment}`)
-      .set(auth(verifier.token))
-      .send({ verificationStatus: "failed" })
-      .expect(200);
+    await setVerification(secondPayment, "failed");
 
     const res = await api
       .patch(`/payout-methods/${second.id}`)

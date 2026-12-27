@@ -25,15 +25,12 @@ function saveBank(rider: Rider, body: object) {
     .send({ type: "bank_account", accountName: "Ama Mensah", ...body });
 }
 
-// A verified bank account, whatever staff would have said.
+// A saved bank account.
 async function savedBank(rider: Rider, body: object) {
   const res = await saveBank(rider, body);
   expectStatus(res, 201);
   const { id } = res.body.data as { id: string };
   trackForCleanup("paymentMethods", { id });
-  await db("paymentMethods")
-    .where({ id })
-    .update({ verificationStatus: "verified", isVerified: true });
   return { id, details: res.body.data.details };
 }
 

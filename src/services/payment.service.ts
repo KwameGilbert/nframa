@@ -159,7 +159,8 @@ export function providerForPaying(method: PaymentWay) {
 }
 
 // The phone a prompt goes to; undefined for a way to pay that needs none. Only ever the payer's own: the number they
-// sign in with, or a saved one staff verified, so nobody can send payment requests to strangers.
+// sign in with, or one they saved. Payment method checks are off, so a saved one can be anybody's: nothing here stops a
+// payment request to a stranger, who would still have to approve it.
 export async function phoneToPrompt(
   user: User,
   { method, paymentMethodId }: PayingInput,
@@ -173,12 +174,13 @@ export async function phoneToPrompt(
   if (saved.type !== "mobile_money" || !isGhanaNumber(saved.metadata.phoneNumber)) {
     throw AppError.conflict("Only a Ghana mobile money number can be asked to pay");
   }
-  // A matching name isn't enough here: people choose their own profile name, and could borrow a stranger's.
+  // With the checks on, a matching name isn't enough here: people choose their own profile name, and could borrow a
+  // stranger's.
+  //   (saved.isVerified && !saved.verifiedByName) ||
   const mayUse =
-    (saved.isVerified && !saved.verifiedByName) ||
-    (saved.verificationStatus !== "failed" && isOwnNumber(saved, user));
+    saved.isVerified || (saved.verificationStatus !== "failed" && isOwnNumber(saved, user));
   if (!mayUse) {
-    throw AppError.conflict("Our team has to verify this number before you can pay with it");
+    throw AppError.conflict("This number can't be used to pay. Remove it and save it again");
   }
   return { number: String(saved.metadata.phoneNumber), network: String(saved.metadata.network) };
 }
@@ -203,6 +205,7 @@ export function canPayBank(details: Record<string, unknown>): boolean {
   return !!findBank(details)?.codes[activeName()];
 }
 
+// Not used while payment method checks are off.
 // Who an account is registered to, as far as the gateway in use can say. Never throws: without an answer staff decide,
 // as they do on a gateway that can't look names up.
 export async function registeredNameOf(account: AccountToLookUp): Promise<string | null> {

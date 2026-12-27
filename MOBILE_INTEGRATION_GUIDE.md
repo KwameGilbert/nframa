@@ -884,7 +884,7 @@ GET /banks
 Authorization: Bearer <accessToken>
 ```
 
-- `GET /payment-options` returns `items`, in the order to show them: `method`, `title`, `description` and `fields` (what else to send). Send the chosen `method` to `POST /wallet/topup` or `POST /trip-payments`. Skip a `method` your app doesn't know. With `prompt` there is no page to open: also send `paymentMethodId`, a saved mobile money number (`POST /payment-methods`) that is the number they sign in with or one staff verified, tell the payer to approve the request on their phone, and call the verify route every few seconds. An empty list means payments are off for now; paying from the wallet still works. A method that was switched off meanwhile answers `409` `This way of paying isn't available right now`: load the list again.
+- `GET /payment-options` returns `items`, in the order to show them: `method`, `title`, `description` and `fields` (what else to send). Send the chosen `method` to `POST /wallet/topup` or `POST /trip-payments`. Skip a `method` your app doesn't know. With `prompt` there is no page to open: also send `paymentMethodId`, a saved mobile money number (`POST /payment-methods`), tell the payer to approve the request on their phone, and call the verify route every few seconds. An empty list means payments are off for now; paying from the wallet still works. A method that was switched off meanwhile answers `409` `This way of paying isn't available right now`: load the list again.
 - `POST /wallet/topup/{reference}/verify` answers with the top-up's `status` (`pending`, `success` or `failed`) and `declined`. `pending` with `declined: true` means the last attempt was refused: tell them, and offer to start a new top-up.
 - When you show the gateway's page inside the app, close it once it reaches an address ending in `/payments/return`, then call the verify route. Reaching it doesn't mean they paid.
 - `GET /banks` returns `items` (`code`, `name`), the banks money can be sent to. Send the chosen `code` as `bankCode` to `POST /payment-methods`; any other code answers `400`. `bankName` is no longer needed.
@@ -1354,7 +1354,7 @@ Up to `withdrawal.automaticLimit` in 24 hours the money is sent straight away; m
 }
 ```
 
-Errors: `400` `Amount must be at least GHS 5`; `403` `Only drivers can request payouts`; `404` `Payout method not found: <id>` (not the caller's); `409` `Verify this payout method's payment method before requesting a payout`; `409` `The minimum payout to this method is GHS 20` (below the method's `minimumThreshold`); `409` `You already have a payout waiting to be paid` (one `pending` or `approved` payout at a time); `409` `Insufficient wallet balance`; `423` (frozen wallet).
+Errors: `400` `Amount must be at least GHS 5`; `403` `Only drivers can request payouts`; `404` `Payout method not found: <id>` (not the caller's); `409` `This payout method's account isn't verified. Remove it and save it again` (only one staff rejected in the past); `409` `The minimum payout to this method is GHS 20` (below the method's `minimumThreshold`); `409` `You already have a payout waiting to be paid` (one `pending` or `approved` payout at a time); `409` `Insufficient wallet balance`; `423` (frozen wallet).
 
 ### 2. List My Payouts
 
@@ -1407,7 +1407,7 @@ Authorization: Bearer <accessToken>
 }
 ```
 
-`destinations` are the rider's saved mobile money and bank accounts (`POST /payment-methods` adds one). The number they sign in with works at once; any other account has `canWithdraw: false` until it is verified. That can be at once, when the account is registered to the name on their profile: read `verificationStatus` in the answer to `POST /payment-methods` (`verified` or `pending`). Otherwise staff verify it. The answer can take up to 10 seconds, so show that it's working. Show `reason` as it is.
+`destinations` are the rider's saved mobile money and bank accounts (`POST /payment-methods` adds one). Every account works as soon as it is saved: `POST /payment-methods` answers with `verificationStatus: "verified"`, and nobody reviews it. `canWithdraw` is `false` for one the payment company can't pay, or one staff rejected in the past (remove it and save it again). Show `reason` as it is.
 
 ### 2. Withdraw
 
@@ -1585,7 +1585,7 @@ Notifications are categorized by channel (so Android users can mute or customize
 - **Trips:** `trip.requested`, `trip.accepted`, `trip.declined`, `trip.cancelled`, `trip.completed`, `trip.noShow`, `trip.driverArrived` (push-only, not in inbox)
 - **Safety:** `report.created`, `report.statusChanged`, `report.deskUrgent` (desk only)
 - **Account:** `account.suspended`, `account.reactivated`, `account.passwordChanged`, `account.contactChanged`, `account.adminAccess`, `driver.verification`, `review.received`
-- **Wallet:** `wallet.topUp`, `wallet.topUpFailed`, `payout.paid`, `payout.failed`, `paymentMethod.reviewed`
+- **Wallet:** `wallet.topUp`, `wallet.topUpFailed`, `payout.paid`, `payout.failed` (`paymentMethod.reviewed` is only on old notifications)
 
 Some pushes show only generic text on the lock screen (sensitive types like `report.statusChanged`): the detailed message lives in the inbox.
 

@@ -128,7 +128,11 @@ export const paymentMethodResponseSchema = z.object({
       "What was saved, with account and phone numbers masked to their last four digits. card: brand, lastFourDigits, expiryMonth, expiryYear. mobile_money: network, phoneNumber. bank_account: bankCode, bankName, accountName, accountNumber",
     example: { network: "mtn", phoneNumber: "****4567" },
   }),
-  verificationStatus: z.enum(VERIFICATION_STATUSES),
+  verificationStatus: z.enum(VERIFICATION_STATUSES).meta({
+    description:
+      "`verified` as soon as it's saved. `failed` only on one staff rejected while accounts were still reviewed: remove it and save it again",
+    example: "verified",
+  }),
   verifiedAt: z.iso.datetime().nullable(),
   isPrimary: z.boolean(),
   createdAt: z.iso.datetime(),

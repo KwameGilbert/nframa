@@ -2,17 +2,18 @@ import type { Request, Response } from "express";
 import { findBank } from "../config/banks.js";
 import { paymentMethodModel, type PaymentMethod } from "../models/paymentMethod.model.js";
 import { logActivity } from "../services/activityLog.service.js";
-import { sendPaymentMethodReviewEmail } from "../services/email.service.js";
-import { notifyPaymentMethod } from "../services/notificationEvents.service.js";
-import { registeredNameOf } from "../services/payment.service.js";
-import { userModel } from "../models/user.model.js";
+// Payment method checks are off (see plans/PARKED_FEATURES.md).
+// import { sendPaymentMethodReviewEmail } from "../services/email.service.js";
+// import { notifyPaymentMethod } from "../services/notificationEvents.service.js";
+// import { registeredNameOf } from "../services/payment.service.js";
+// import { userModel } from "../models/user.model.js";
+// import { isSameName } from "../utils/personName.js";
 import { AppError } from "../utils/AppError.js";
 import { mask, maskedDetails } from "../utils/paymentDetails.js";
-import { isSameName } from "../utils/personName.js";
 import { sendCreated, sendSuccess } from "../utils/response.js";
 import type {
   AdminListPaymentMethodsQuery,
-  AdminUpdatePaymentMethodInput,
+  // AdminUpdatePaymentMethodInput,
   CreatePaymentMethodInput,
   ListPaymentMethodsQuery,
   UpdatePaymentMethodInput,
@@ -89,22 +90,23 @@ function staffPaymentMethodView(method: PaymentMethod) {
   };
 }
 
-// Verifies an account whose registered name is plainly the person's own. Any other answer, or none, leaves it for
-// staff, who see both names. The account name they typed isn't used: it proves nothing.
-async function checkRegisteredName(method: PaymentMethod): Promise<PaymentMethod> {
-  if (method.type === "card") return method;
-  const [user, name] = await Promise.all([
-    userModel.findById(method.userId),
-    registeredNameOf({ type: method.type, details: method.metadata }),
-  ]);
-  if (!name) return method;
-  const named = await paymentMethodModel.setRegisteredName(method.id, name);
-  const verified =
-    named &&
-    isSameName(name, user?.fullName ?? "") &&
-    (await paymentMethodModel.setVerification(method.id, "verified", { byName: true }));
-  return verified || named || method;
-}
+// Payment method checks are off (see plans/PARKED_FEATURES.md).
+// // Verifies an account whose registered name is plainly the person's own. Any other answer, or none, leaves it for
+// // staff, who see both names. The account name they typed isn't used: it proves nothing.
+// async function checkRegisteredName(method: PaymentMethod): Promise<PaymentMethod> {
+//   if (method.type === "card") return method;
+//   const [user, name] = await Promise.all([
+//     userModel.findById(method.userId),
+//     registeredNameOf({ type: method.type, details: method.metadata }),
+//   ]);
+//   if (!name) return method;
+//   const named = await paymentMethodModel.setRegisteredName(method.id, name);
+//   const verified =
+//     named &&
+//     isSameName(name, user?.fullName ?? "") &&
+//     (await paymentMethodModel.setVerification(method.id, "verified", { byName: true }));
+//   return verified || named || method;
+// }
 
 export async function createPaymentMethod(req: Request, res: Response) {
   const userId = callerId(req);
@@ -114,13 +116,12 @@ export async function createPaymentMethod(req: Request, res: Response) {
   }
 
   const input = req.validated.body as CreatePaymentMethodInput;
-  const saved = await paymentMethodModel.createMethod({
+  const method = await paymentMethodModel.createMethod({
     userId,
     userRole: role,
     type: input.type,
     ...summarize(input),
   });
-  const method = await checkRegisteredName(saved);
 
   sendCreated(res, "Payment method saved successfully", paymentMethodView(method));
 
@@ -154,8 +155,7 @@ export async function getPaymentMethod(req: Request, res: Response) {
   sendSuccess(res, "Payment method retrieved successfully", paymentMethodView(method));
 }
 
-// Only the label and which one is the default can change. Anything else means saving a new method, which
-// has to be verified again, so an unverified detail can never sit on a verified method.
+// Only the label and which one is the default can change. Anything else means saving a new method.
 export async function updatePaymentMethod(req: Request, res: Response) {
   const userId = callerId(req);
   const { id } = req.validated.params as { id: string };
@@ -196,12 +196,14 @@ export async function deletePaymentMethod(req: Request, res: Response) {
   const { id } = req.validated.params as { id: string };
 
   const existing = await paymentMethodModel.findOwned(id, callerId(req));
-  // One staff rejected is kept, hidden: removing it and saving it again must not undo their decision.
-  const removed =
-    existing &&
-    (existing.verificationStatus === "failed"
-      ? await paymentMethodModel.deactivate(id)
-      : await paymentMethodModel.remove(id));
+  // Payment method checks are off. With them on, one staff rejected is kept, hidden, so that removing it and saving it
+  // again doesn't undo their decision:
+  // const removed =
+  //   existing &&
+  //   (existing.verificationStatus === "failed"
+  //     ? await paymentMethodModel.deactivate(id)
+  //     : await paymentMethodModel.remove(id));
+  const removed = existing && (await paymentMethodModel.remove(id));
   if (!removed) {
     throw notFound(id);
   }
@@ -232,40 +234,41 @@ export async function adminListPaymentMethods(req: Request, res: Response) {
   });
 }
 
-// For the accounts whose name the gateway didn't match, or couldn't look up.
-export async function adminUpdatePaymentMethod(req: Request, res: Response) {
-  const { id } = req.validated.params as { id: string };
-  const { verificationStatus } = req.validated.body as AdminUpdatePaymentMethodInput;
-
-  const existing = await paymentMethodModel.findActive(id);
-  if (!existing) {
-    throw notFound(id);
-  }
-
-  const updated = await paymentMethodModel.setVerification(id, verificationStatus);
-  if (!updated) {
-    throw notFound(id);
-  }
-
-  sendSuccess(res, "Payment method updated successfully", staffPaymentMethodView(updated));
-
-  if (verificationStatus !== "pending" && existing.verificationStatus !== verificationStatus) {
-    void sendPaymentMethodReviewEmail(updated.userId, updated.displayName, verificationStatus);
-    void notifyPaymentMethod(
-      updated.userId,
-      verificationStatus === "verified" ? "verified" : "failed",
-    );
-  }
-
-  logActivity(req, {
-    ...PAYMENT_ACTIVITY,
-    action: "paymentMethod.setVerification",
-    description: `Set a payment method to ${verificationStatus}`,
-    targetId: id,
-    before: staffPaymentMethodView(existing),
-    after: staffPaymentMethodView(updated),
-  });
-}
+// Payment method checks are off (see plans/PARKED_FEATURES.md).
+// // For the accounts whose name the gateway didn't match, or couldn't look up.
+// export async function adminUpdatePaymentMethod(req: Request, res: Response) {
+//   const { id } = req.validated.params as { id: string };
+//   const { verificationStatus } = req.validated.body as AdminUpdatePaymentMethodInput;
+//
+//   const existing = await paymentMethodModel.findActive(id);
+//   if (!existing) {
+//     throw notFound(id);
+//   }
+//
+//   const updated = await paymentMethodModel.setVerification(id, verificationStatus);
+//   if (!updated) {
+//     throw notFound(id);
+//   }
+//
+//   sendSuccess(res, "Payment method updated successfully", staffPaymentMethodView(updated));
+//
+//   if (verificationStatus !== "pending" && existing.verificationStatus !== verificationStatus) {
+//     void sendPaymentMethodReviewEmail(updated.userId, updated.displayName, verificationStatus);
+//     void notifyPaymentMethod(
+//       updated.userId,
+//       verificationStatus === "verified" ? "verified" : "failed",
+//     );
+//   }
+//
+//   logActivity(req, {
+//     ...PAYMENT_ACTIVITY,
+//     action: "paymentMethod.setVerification",
+//     description: `Set a payment method to ${verificationStatus}`,
+//     targetId: id,
+//     before: staffPaymentMethodView(existing),
+//     after: staffPaymentMethodView(updated),
+//   });
+// }
 
 export async function adminDeletePaymentMethod(req: Request, res: Response) {
   const { id } = req.validated.params as { id: string };

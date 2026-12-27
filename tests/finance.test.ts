@@ -11,7 +11,6 @@ type Account = Awaited<ReturnType<typeof signUpByPhone>>;
 
 let viewer: SignedInAdmin; // finance: read
 let outsider: SignedInAdmin; // trips: read, nothing on finance
-let verifier: SignedInAdmin; // users: update
 let rider: Account;
 let driver: Account;
 let payoutId: string;
@@ -42,11 +41,6 @@ async function payoutMethod(owner: { token: string }) {
   expectStatus(pm, 201);
   const paymentMethodId = pm.body.data.id as string;
   trackForCleanup("paymentMethods", { id: paymentMethodId });
-  await api
-    .patch(`/admin/payment-methods/${paymentMethodId}`)
-    .set(auth(verifier.token))
-    .send({ verificationStatus: "verified" })
-    .expect(200);
 
   const res = await api.post("/payout-methods").set(auth(owner.token)).send({ paymentMethodId });
   expectStatus(res, 201);
@@ -60,10 +54,9 @@ function get(path: string, token: string, query: Record<string, string | number>
 
 beforeAll(async () => {
   const superAdmin = await loginAsSuperAdmin();
-  [viewer, outsider, verifier] = await Promise.all([
+  [viewer, outsider] = await Promise.all([
     createSignedInAdmin(superAdmin.token, { finance: { read: true } }),
     createSignedInAdmin(superAdmin.token, { trips: { read: true } }),
-    createSignedInAdmin(superAdmin.token, { users: { update: true } }),
   ]);
   [rider, driver] = await Promise.all([newAccount("rider", 40), newAccount("driver", 500)]);
 
